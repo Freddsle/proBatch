@@ -1516,11 +1516,25 @@ pb_current_assay <- function(object) {
 #' @param object A `ProBatchFeatures` object.
 #' @param assay Assay identifier to extract; defaults to the current assay.
 #' @param name Assay entry to read from the underlying `SummarizedExperiment`.
+#' @param strict Logical; if `TRUE`, apply [pb_validate_matrix()] to the
+#'   extracted or replayed value without coercion. The default preserves
+#'   matrix-like storage and assays with unnamed features.
 #' @return Assay data with features in rows and samples in columns. In-memory
 #'   assays return a matrix; HDF5-backed assays may return a `DelayedMatrix`.
+#'   With `strict = TRUE`, returns a numeric matrix with nonempty dimensions
+#'   and unique, non-missing, nonblank identifiers on both axes. `NA` and
+#'   nonfinite values are allowed; a `DelayedMatrix` fails strict validation.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
-pb_assay_matrix <- function(object, assay = NULL, name = "intensity") {
+pb_assay_matrix <- function(
+    object,
+    assay = NULL,
+    name = "intensity",
+    strict = FALSE
+) {
+    if (!is.logical(strict) || length(strict) != 1L || is.na(strict)) {
+        stop("`strict` must be TRUE or FALSE.", call. = FALSE)
+    }
     if (is.null(assay)) {
         assay <- pb_current_assay(object)
         message("`assay` not provided, using the most recent assay: ", assay)
@@ -1533,6 +1547,9 @@ pb_assay_matrix <- function(object, assay = NULL, name = "intensity") {
     }
     if (!isTRUE(payload$stored)) {
         message("Assay '", assay, "' not stored; computed from operation log.")
+    }
+    if (strict) {
+        .pb_validate_matrix(payload$matrix, paste0("Assay '", assay, "'"))
     }
     payload$matrix
 }
@@ -1838,6 +1855,7 @@ pb_as_wide <- function(
     backend = c("auto", "memory", "hdf5"),
     hdf5_path = NULL,
     allow_unnamed_features = TRUE,
+    allow_blank_identifiers = TRUE,
     validate_virtual_data = TRUE,
     record_link_status = TRUE
 ) {
@@ -1852,17 +1870,10 @@ pb_as_wide <- function(
         result_parts$data,
         input_matrix = source_matrix,
         missing = "keep",
-        allow_unnamed_features = allow_unnamed_features
+        samples = "exact",
+        allow_unnamed_features = allow_unnamed_features,
+        allow_blank_identifiers = allow_blank_identifiers
     )
-    if (!identical(colnames(result_matrix), colnames(source_matrix))) {
-        stop(
-            "Step '",
-            step,
-            "' result must preserve every input sample in order. ",
-            "Use `pb_subset_samples()` to change the sample set.",
-            call. = FALSE
-        )
-    }
 
     retry_artifacts <- if (isTRUE(result_parts$structured)) {
         result_parts$artifacts
@@ -1983,6 +1994,7 @@ pb_as_wide <- function(
             pb_assay_matrix(object, assay = from_data)
         )
     }
+    .pb_validate_matrix(base_m, paste0("Step '", step, "' input"))
 
     logged_params <- if (is.null(params)) {
         list()
@@ -2059,6 +2071,11 @@ pb_as_wide <- function(
 #'   result's artifacts are available through [pb_step_artifacts()]. Step
 #'   results must retain all samples in input order; an input-ordered feature
 #'   subset is allowed.
+#'   Before each step is invoked, its input must satisfy [pb_validate_matrix()],
+#'   including matrices passed from earlier steps. Unnamed or blank identifiers
+#'   and matrix-like inputs such as `DelayedMatrix` now cause an error before
+#'   the method runs. Missing and nonfinite values remain subject to the
+#'   method's own policies.
 #'
 #' @example inst/examples/ProBatchFeatures-basic.R
 #'
@@ -2179,7 +2196,9 @@ pb_transform <- function(
 #'   name and registry owner are recorded separately.
 #' @param result A [pb_step_result()] containing a numeric feature-by-sample
 #'   matrix and a list of artifacts. It must retain every source sample in
-#'   source order and may retain an input-ordered feature subset.
+#'   source order and may retain an input-ordered feature subset. The matrix
+#'   must satisfy [pb_validate_matrix()]; `NA` and nonfinite values are allowed
+#'   without filling, dropping, or otherwise repairing the supplied data.
 #' @param params A list recorded exactly as supplied in the operation log.
 #' @param final_name Optional target assay name in `<level>::<pipeline>` form.
 #'   `NULL` uses the one-step naming convention of [pb_transform()].
@@ -2279,6 +2298,7 @@ pb_materialize_step_result <- function(
         backend = backend,
         hdf5_path = hdf5_path,
         allow_unnamed_features = FALSE,
+        allow_blank_identifiers = FALSE,
         validate_virtual_data = FALSE,
         record_link_status = FALSE
     )
@@ -2298,6 +2318,11 @@ pb_materialize_step_result <- function(
 #'   artifacts are not persisted by this non-storing API. Every step must
 #'   retain all samples in input order and may return an
 #'   input-ordered feature subset.
+#' @details Before each step is invoked, its input must satisfy
+#'   [pb_validate_matrix()], including matrices returned by earlier steps.
+#'   Unnamed or blank identifiers and matrix-like inputs such as `DelayedMatrix`
+#'   now cause an error before the method runs. Missing and nonfinite values
+#'   remain subject to the method's own policies.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #'
 #' @export
@@ -2324,6 +2349,7 @@ pb_eval <- function(
     m <- pb_assay_matrix(object, from)
     for (k in seq_along(steps)) {
         invocation <- .pb_step_invocation(funs[[k]], step = steps[[k]])
+        .pb_validate_matrix(m, paste0("Step '", steps[[k]], "' input"))
         logged_params <- if (is.null(params_list[[k]])) {
             list()
         } else if (is.list(params_list[[k]])) {
@@ -2347,17 +2373,10 @@ pb_eval <- function(
             result_parts$data,
             input_matrix = m,
             missing = "keep",
-            allow_unnamed_features = TRUE
+            samples = "exact",
+            allow_unnamed_features = TRUE,
+            allow_blank_identifiers = TRUE
         )
-        if (!identical(colnames(next_m), colnames(m))) {
-            stop(
-                "Step '",
-                steps[[k]],
-                "' result must preserve every input sample in order. ",
-                "Use `pb_subset_samples()` to change the sample set.",
-                call. = FALSE
-            )
-        }
         m <- next_m
     }
     m

@@ -1,3 +1,86 @@
+#' Match required identifiers exactly once
+#'
+#' Return positions for aligning annotation rows or role values without
+#' converting them.
+#'
+#' @param required Character vector or factor of identifiers in the desired
+#'   order. Factors are matched by their labels.
+#' @param supplied Character vector or factor of available identifiers.
+#' @param extras Exactly `"error"` (default) to reject supplied identifiers absent
+#'   from `required`, or `"ignore"` to allow them.
+#'
+#' @details
+#' Both vectors must have unique, non-missing, non-empty identifiers, including
+#' ignored extras. `NULL`, dimensioned inputs, and other types are rejected.
+#' Empty vectors are allowed: empty `required` returns `integer(0)` when
+#' `supplied` is empty or extras are ignored. Unmatched required IDs cause errors.
+#'
+#' Whitespace, including whitespace-only identifiers, is literal. No trimming,
+#' sorting, renaming, or positional fallback occurs; vector names are ignored.
+#' Callers retain annotation conversion, fallback, and stricter admission rules.
+#'
+#' @return Unnamed [base::match()] positions in `supplied`, in `required` order.
+#'   Invalid inputs or disallowed extras cause errors. No warnings are emitted.
+#' @export
+#' @md
+#' @examples
+#' required <- c("s2", "s1")
+#' pb_match_identifiers(required, c("s1", "s2"))
+#' batch <- c(s1 = 1L, extra = 9L, s2 = 2L)
+#' batch[pb_match_identifiers(required, names(batch), extras = "ignore")]
+pb_match_identifiers <- function(
+    required,
+    supplied,
+    extras = c("error", "ignore")
+) {
+    if (missing(extras)) {
+        extras <- "error"
+    }
+    if (
+        !is.character(extras) ||
+            length(extras) != 1L ||
+            is.na(extras) ||
+            !(extras %in% c("error", "ignore"))
+    ) {
+        stop("`extras` must be one of \"error\" or \"ignore\".", call. = FALSE)
+    }
+    inputs <- list(required = required, supplied = supplied)
+    for (argument in names(inputs)) {
+        value <- inputs[[argument]]
+        if (
+            !(is.character(value) || is.factor(value)) ||
+                !is.null(dim(value))
+        ) {
+            stop(
+                "`",
+                argument,
+                "` must be a character vector or factor, not NULL.",
+                call. = FALSE
+            )
+        }
+    }
+    required <- .pb_validate_identifiers(required, "`required`")
+    supplied <- .pb_validate_identifiers(supplied, "`supplied`")
+    positions <- match(required, supplied)
+    if (anyNA(positions)) {
+        stop(
+            "`supplied` is missing required identifiers: ",
+            paste(required[is.na(positions)], collapse = ", "),
+            ".",
+            call. = FALSE
+        )
+    }
+    if (extras == "error" && length(supplied) != length(required)) {
+        stop(
+            "`supplied` contains extra identifiers: ",
+            paste(setdiff(supplied, required), collapse = ", "),
+            ".",
+            call. = FALSE
+        )
+    }
+    positions
+}
+
 .pb_validate_identifiers <- function(
     identifiers,
     context,

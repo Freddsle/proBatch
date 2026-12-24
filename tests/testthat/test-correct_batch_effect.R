@@ -362,6 +362,94 @@ test_that("batch annotation alignment rejects duplicate identifiers", {
     )
 })
 
+test_that("batch annotation alignment preserves identifier and role classes", {
+    for (identifiers in list(
+        factor(c("1", "2"), levels = c("2", "1", "unused")),
+        c(1L, 2L)
+    )) {
+        annotation <- data.frame(
+            sample = identifiers,
+            batch = factor(c("A", "B"), levels = c("B", "A", "unused")),
+            acquired = as.Date(c("2024-01-01", "2024-01-02")),
+            row.names = c("original_1", "original_2")
+        )
+
+        aligned <- expect_silent(proBatch:::.align_sample_annotation(
+            annotation,
+            sample_ids = c("2", "1"),
+            sample_id_col = "sample"
+        ))
+
+        expect_identical(aligned, annotation[c(2L, 1L), , drop = FALSE])
+    }
+})
+
+test_that("batch annotation alignment owns fallback and extra-row warnings", {
+    annotation <- data.frame(
+        sample = c("s1", " \t", "s2"),
+        batch = c("A", "unused", "B"),
+        row.names = c("s1", " \t", "s2")
+    )
+    required <- c("s2", "s1")
+    expected <- annotation[c(3L, 1L), , drop = FALSE]
+
+    aligned <- pb_test_expect_warnings(
+        proBatch:::.align_sample_annotation(
+            annotation,
+            sample_ids = required,
+            sample_id_col = "sample"
+        ),
+        "1 sample(s) only in sample_annotation",
+        fixed = TRUE
+    )
+    expect_identical(aligned, expected)
+
+    for (id_column in list(NULL, "absent")) {
+        fallback <- expect_silent(proBatch:::.align_sample_annotation(
+            annotation,
+            sample_ids = required,
+            sample_id_col = id_column
+        ))
+        expect_identical(fallback, expected)
+    }
+    expect_error(
+        proBatch:::.align_sample_annotation(NULL, required),
+        "sample_annotation must be provided"
+    )
+})
+
+test_that("batch annotation alignment rejects invalid matches before subsetting", {
+    annotation <- data.frame(
+        sample = c("s1", "s2", "unused", "unused"),
+        batch = c("A", "B", "C", "D")
+    )
+    expect_error(
+        proBatch:::.align_sample_annotation(
+            annotation,
+            sample_ids = c("s2", "s1"),
+            sample_id_col = "sample"
+        ),
+        "duplicate identifiers.*unused"
+    )
+    expect_error(
+        proBatch:::.align_sample_annotation(
+            annotation[1:2, , drop = FALSE],
+            sample_ids = c("s1", "s1"),
+            sample_id_col = "sample"
+        ),
+        "duplicate identifiers.*s1"
+    )
+
+    incomplete <- data.frame(batch = "A", row.names = "s1")
+    expect_error(
+        proBatch:::.align_sample_annotation(
+            incomplete,
+            sample_ids = c("s2", "s1")
+        ),
+        "missing.*s2"
+    )
+})
+
 test_that("canonical keep bypasses missing-value preprocessing", {
     data_matrix <- matrix(
         c(1, NA_real_, 3, 4),

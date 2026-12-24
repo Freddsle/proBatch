@@ -1,3 +1,127 @@
+test_that("public matrix validation preserves values, identifiers and attributes", {
+    input <- matrix(
+        c(NA_real_, NaN, Inf, -Inf, 0, 1),
+        nrow = 2,
+        dimnames = list(c(" f2 ", "f1"), c("s3", " s2 ", "s1"))
+    )
+    names(dimnames(input)) <- c("features", "samples")
+    attr(input, "provenance") <- list(source = "unchanged")
+    before <- serialize(input, NULL)
+
+    validated <- withVisible(pb_validate_matrix(input))
+    expect_false(validated$visible)
+    expect_identical(validated$value, input)
+    expect_identical(serialize(input, NULL), before)
+    expect_identical(
+        pb_apply_matrix_method(input, identity, missing = "keep"),
+        input
+    )
+    structured <- pb_apply_matrix_method(
+        input,
+        function(data_matrix) pb_step_result(data_matrix, list(fit = "kept")),
+        missing = "keep"
+    )
+    expect_identical(structured$data, input)
+    expect_identical(structured$artifacts, list(fit = "kept"))
+
+    integer_input <- matrix(
+        c(NA_integer_, 2L),
+        nrow = 1,
+        dimnames = list("f1", c("s1", "s2"))
+    )
+    expect_identical(pb_validate_matrix(integer_input), integer_input)
+})
+
+test_that("public matrix validation rejects invalid structure without repair", {
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    invalid <- list(
+        vector = 1:4,
+        data_frame = as.data.frame(input),
+        character = matrix("1", 2, 2, dimnames = dimnames(input)),
+        logical = matrix(TRUE, 2, 2, dimnames = dimnames(input)),
+        array = array(1:8, c(2, 2, 2)),
+        no_features = input[FALSE, , drop = FALSE],
+        no_samples = input[, FALSE, drop = FALSE]
+    )
+    for (axis in seq_len(2)) {
+        for (identifiers in list(
+            NULL,
+            c("x", "x"),
+            c("x", NA_character_),
+            c("x", ""),
+            c("x", " \t\r\n"),
+            c("x", "\v\f\u00a0")
+        )) {
+            bad <- input
+            axes <- dimnames(bad)
+            axes[axis] <- list(identifiers)
+            dimnames(bad) <- axes
+            invalid[[length(invalid) + 1L]] <- bad
+        }
+    }
+
+    for (bad in invalid) {
+        before <- serialize(bad, NULL)
+        expect_error(pb_validate_matrix(bad), "matrix|feature|sample")
+        expect_identical(serialize(bad, NULL), before)
+    }
+})
+
+test_that("matrix adaptation validates input and structured output axes", {
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    bad <- input
+    rownames(bad)[[1L]] <- " \t"
+    calls <- 0L
+    method <- function(data_matrix) {
+        calls <<- calls + 1L
+        pb_step_result(bad)
+    }
+
+    expect_error(
+        pb_apply_matrix_method(bad, method, missing = "keep"),
+        "Input matrix feature axis contains blank identifiers"
+    )
+    expect_identical(calls, 0L)
+    expect_error(
+        pb_apply_matrix_method(input, method, missing = "keep"),
+        "Method output feature axis contains blank identifiers"
+    )
+    expect_identical(calls, 1L)
+})
+
+test_that("long adaptation validates converted axes before invoking the method", {
+    input <- data.frame(feature = "f1", sample = "s1", intensity = NA_real_)
+    calls <- 0L
+    method <- function(data_matrix) {
+        calls <<- calls + 1L
+        data_matrix
+    }
+    for (axis in c("feature", "sample")) {
+        bad <- input
+        bad[[axis]] <- " \t"
+        expect_error(
+            pb_apply_matrix_method(
+                bad,
+                method,
+                feature_id_col = "feature",
+                sample_id_col = "sample",
+                measure_col = "intensity",
+                missing = "keep"
+            ),
+            paste0(axis, " axis contains blank identifiers")
+        )
+    }
+    expect_identical(calls, 0L)
+})
+
 test_that("matrix adaptation aligns annotation and forwards method arguments", {
     input <- matrix(
         1:6,
@@ -62,6 +186,20 @@ test_that("matrix adaptation uses row-name fallback and registered steps", {
     expect_identical(rownames(observed), c("s1", "s2"))
     expect_identical(observed$sample, c("s1", "s2"))
 
+    expect_identical(
+        expect_silent(pb_apply_matrix_method(
+            input,
+            identity_method,
+            sample_annotation = NULL,
+            sample_id_col = "sample"
+        )),
+        input
+    )
+    expect_identical(
+        observed,
+        data.frame(sample = c("s1", "s2"), row.names = c("s1", "s2"))
+    )
+
     registered <- pb_apply_matrix_method(
         input,
         "medianNorm",
@@ -76,6 +214,103 @@ test_that("matrix adaptation uses row-name fallback and registered steps", {
         pb_apply_matrix_method(input, "log2"),
         log2(input + 1)
     )
+})
+
+test_that("matrix adaptation preserves annotation classes and ignores extras silently", {
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), c("2", "1"))
+    )
+    observed <- NULL
+    method <- function(data_matrix, sample_annotation) {
+        observed <<- sample_annotation
+        data_matrix
+    }
+    for (identifiers in list(
+        factor(c("1", " \t", "2"), levels = c("2", "1", " \t", "unused")),
+        c(1L, 99L, 2L)
+    )) {
+        annotation <- data.frame(
+            sample = identifiers,
+            batch = factor(c("A", "extra", "B"), levels = c("B", "A", "extra")),
+            acquired = as.Date(c("2024-01-01", "2024-01-03", "2024-01-02"))
+        )
+        expected <- annotation[c(3L, 1L), , drop = FALSE]
+        rownames(expected) <- colnames(input)
+
+        result <- expect_silent(pb_apply_matrix_method(
+            input,
+            method,
+            sample_annotation = annotation,
+            sample_id_col = "sample"
+        ))
+
+        expect_identical(result, input)
+        expect_identical(observed, expected)
+    }
+})
+
+test_that("matrix adaptation retains table warnings for classed identifiers", {
+    identifiers <- as.Date(c("2024-01-01", "2024-01-02"))
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), rev(as.character(identifiers)))
+    )
+    annotation <- data.frame(sample = identifiers, batch = c("A", "B"))
+    observed <- NULL
+    method <- function(data_matrix, sample_annotation) {
+        observed <<- sample_annotation
+        data_matrix
+    }
+
+    result <- pb_test_expect_warnings(
+        pb_apply_matrix_method(
+            input,
+            method,
+            sample_annotation = annotation,
+            sample_id_col = "sample"
+        ),
+        "Mismatch between sample_annotation and df_long samples"
+    )
+    expect_identical(result, input)
+    expect_identical(observed$sample, rev(identifiers))
+    expect_identical(observed$batch, c("B", "A"))
+})
+
+test_that("matrix adaptation rejects invalid annotation matches before invocation", {
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), c("s2", "s1"))
+    )
+    calls <- 0L
+    method <- function(data_matrix, sample_annotation) {
+        calls <<- calls + 1L
+        data_matrix
+    }
+    expect_error(
+        pb_apply_matrix_method(
+            input,
+            method,
+            sample_annotation = data.frame(
+                sample = c("s1", "s2", "unused", "unused")
+            ),
+            sample_id_col = "sample"
+        ),
+        "duplicate identifiers.*unused"
+    )
+    expect_error(
+        pb_apply_matrix_method(
+            input,
+            method,
+            sample_annotation = data.frame(sample = "s1"),
+            sample_id_col = "sample"
+        ),
+        "missing.*s2"
+    )
+    expect_identical(calls, 0L)
 })
 
 test_that("matrix adaptation owns its matrix and annotation arguments", {
@@ -288,30 +523,22 @@ test_that("long input uses the same default missing-value policy", {
     expect_equal(filled$intensity, c(1, 0, 3, 4))
 })
 
-test_that("method output must be a known ordered numeric matrix subset", {
+test_that("matrix adaptation applies output subset and missing-value policies", {
     input <- matrix(
         1:4,
         nrow = 2,
         dimnames = list(c("f1", "f2"), c("s1", "s2"))
     )
 
-    expect_error(
+    subset <- input[1L, 1L, drop = FALSE]
+    subset[[1L]] <- NA_real_
+    expect_identical(
         pb_apply_matrix_method(
             input,
-            function(data_matrix, sample_annotation) {
-                rbind(data_matrix, f3 = c(5, 6))
-            }
+            function(data_matrix) subset,
+            missing = "keep"
         ),
-        "introduced unknown identifier"
-    )
-    expect_error(
-        pb_apply_matrix_method(
-            input,
-            function(data_matrix, sample_annotation) {
-                data_matrix[c("f2", "f1"), , drop = FALSE]
-            }
-        ),
-        "preserve input feature and sample order"
+        subset
     )
     expect_error(
         pb_apply_matrix_method(

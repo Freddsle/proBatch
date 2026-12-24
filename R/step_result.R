@@ -29,6 +29,40 @@ pb_step_result <- function(data, artifacts = list()) {
     )
 }
 
+#' Validate an existing structured step result
+#'
+#' Requires a list inheriting from `pb_step_result` (including subclasses),
+#' named exactly `c("data", "artifacts")` in that order, with list-valued
+#' `artifacts`. Data type, finite values, artifact portability and artifact
+#' schemas are outside this container-only validation.
+#'
+#' @param value An existing structured step result.
+#' @return `value` invisibly, unchanged, including all attributes. Invalid
+#'   containers cause an error.
+#' @export
+#' @md
+#' @examples
+#' result <- pb_step_result(data.frame(value = 1), list(converged = TRUE))
+#' pb_validate_step_result(result)
+#' result$data
+pb_validate_step_result <- function(value) {
+    if (!inherits(value, "pb_step_result")) {
+        stop("`value` must inherit from pb_step_result.", call. = FALSE)
+    }
+    if (
+        !is.list(value) ||
+            !identical(names(value), c("data", "artifacts")) ||
+            !is.list(value$artifacts)
+    ) {
+        stop(
+            "Invalid `pb_step_result`: expected one `data` component and ",
+            "one list-valued `artifacts` component.",
+            call. = FALSE
+        )
+    }
+    invisible(value)
+}
+
 .pb_step_artifacts_key <- "pb_step_artifacts"
 
 .pb_step_result_parts <- function(value) {
@@ -39,16 +73,7 @@ pb_step_result <- function(data, artifacts = list()) {
             structured = FALSE
         ))
     }
-
-    required <- c("data", "artifacts")
-    valid_names <- is.list(value) && identical(names(value), required)
-    if (!valid_names || !is.list(value$artifacts)) {
-        stop(
-            "Invalid `pb_step_result`: expected one `data` component and ",
-            "one list-valued `artifacts` component.",
-            call. = FALSE
-        )
-    }
+    pb_validate_step_result(value)
 
     list(
         data = value$data,

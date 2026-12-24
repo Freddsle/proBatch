@@ -222,6 +222,48 @@ test_that("precomputed alias results materialize without provider invocation", {
     )
 })
 
+test_that("materialization preserves missing and nonfinite precomputed values", {
+    pb_test_cleanup_materialize_providers()
+    on.exit(pb_test_cleanup_materialize_providers(), add = TRUE)
+
+    fixture <- pb_test_materialize_fixture()
+    canonical <- "materialize_missing_canonical"
+    alias <- "materialize_missing_alias"
+    pb_test_register_materialize_provider(
+        fixture,
+        canonical = canonical,
+        aliases = alias
+    )
+    input <- fixture$input
+    input[c(1L, 3L, 5L, 7L)] <- c(NA_real_, NaN, Inf, -Inf)
+    source <- fixture$object[[fixture$source]]
+    SummarizedExperiment::assay(source, "intensity") <- input
+    fixture$object[[fixture$source]] <- source
+    result <- fixture$provider(input)
+    before_object <- fixture$object
+    before_result <- result
+    target <- "feature::missing_result"
+
+    updated <- pb_materialize_step_result(
+        object = fixture$object,
+        from = fixture$source,
+        step = alias,
+        result = result,
+        final_name = target,
+        backend = "memory"
+    )
+
+    expect_identical(fixture$state$calls, 1L)
+    expect_identical(fixture$object, before_object)
+    expect_identical(result, before_result)
+    expect_identical(updated[[fixture$source]], source)
+    expect_identical(
+        suppressMessages(pb_assay_matrix(updated, target, strict = TRUE)),
+        result$data
+    )
+    expect_identical(pb_step_artifacts(updated, target), result$artifacts)
+})
+
 test_that("materialization resolves virtual sources and accepts ordered subsets", {
     pb_test_cleanup_materialize_providers()
     on.exit(pb_test_cleanup_materialize_providers(), add = TRUE)
@@ -341,25 +383,12 @@ test_that("materialization rejects malformed results and incompatible axes", {
     unknown_features <- fixture$input
     rownames(unknown_features)[[1L]] <- "unknown"
     expect_error(materialize_data(unknown_features), "unknown identifier")
-    duplicate_features <- fixture$input
-    rownames(duplicate_features)[[2L]] <- rownames(duplicate_features)[[1L]]
-    expect_error(materialize_data(duplicate_features), "duplicate identifiers")
     missing_feature_names <- fixture$input
     rownames(missing_feature_names) <- NULL
     expect_error(materialize_data(missing_feature_names), "must be named")
-    missing_feature_id <- fixture$input
-    rownames(missing_feature_id)[[1L]] <- NA_character_
-    expect_error(
-        materialize_data(missing_feature_id),
-        "NA or empty identifiers"
-    )
-    empty_feature_id <- fixture$input
-    rownames(empty_feature_id)[[1L]] <- ""
-    expect_error(materialize_data(empty_feature_id), "NA or empty identifiers")
-    expect_error(
-        materialize_data(fixture$input[FALSE, , drop = FALSE]),
-        "at least one feature and one sample"
-    )
+    blank_feature_id <- fixture$input
+    rownames(blank_feature_id)[[1L]] <- " \t\n"
+    expect_error(materialize_data(blank_feature_id), "blank")
 
     missing_sample <- fixture$input[, -1L, drop = FALSE]
     expect_error(
@@ -368,47 +397,21 @@ test_that("materialization rejects malformed results and incompatible axes", {
     )
     extra_sample <- cbind(fixture$input, extra = c(10, 11, 12))
     expect_error(materialize_data(extra_sample), "unknown identifier")
-    duplicate_samples <- fixture$input
-    colnames(duplicate_samples)[[2L]] <- colnames(duplicate_samples)[[1L]]
-    expect_error(materialize_data(duplicate_samples), "duplicate identifiers")
     reordered_samples <- fixture$input[, c("s2", "s1", "s3"), drop = FALSE]
     expect_error(
         materialize_data(reordered_samples),
         "preserve input feature and sample order"
     )
-    missing_sample_names <- fixture$input
-    colnames(missing_sample_names) <- NULL
-    expect_error(materialize_data(missing_sample_names), "must be named")
-    missing_sample_id <- fixture$input
-    colnames(missing_sample_id)[[1L]] <- NA_character_
-    expect_error(materialize_data(missing_sample_id), "NA or empty identifiers")
-    empty_sample_id <- fixture$input
-    colnames(empty_sample_id)[[1L]] <- ""
-    expect_error(materialize_data(empty_sample_id), "NA or empty identifiers")
-
     expect_error(
         materialize_data(as.data.frame(fixture$input)),
         "numeric matrix"
     )
-    character_matrix <- matrix(
-        letters[seq_along(fixture$input)],
-        nrow = nrow(fixture$input),
-        dimnames = dimnames(fixture$input)
-    )
-    expect_error(materialize_data(character_matrix), "numeric matrix")
     latent <- matrix(
         seq_len(6L),
         nrow = ncol(fixture$input),
         dimnames = list(colnames(fixture$input), c("component1", "component2"))
     )
     expect_error(materialize_data(latent), "unknown identifier")
-    dummy <- matrix(
-        0,
-        nrow = 1L,
-        dimnames = list("dummy_feature", "dummy_sample")
-    )
-    expect_error(materialize_data(dummy), "unknown identifier")
-    expect_error(materialize_data(2L), "numeric matrix")
 
     base_args <- list(
         object = fixture$object,
@@ -424,47 +427,18 @@ test_that("materialization rejects malformed results and incompatible axes", {
         ),
         "must be a pb_step_result"
     )
-    expect_error(
-        do.call(
-            pb_materialize_step_result,
-            c(base_args, list(result = 2L))
-        ),
-        "must be a pb_step_result"
-    )
-    arbitrary_bench_result <- structure(
-        list(data = fixture$input, artifacts = list()),
-        class = "probatchbench_result"
+    malformed <- structure(
+        list(data = fixture$input, artifacts = "not-a-list"),
+        class = "pb_step_result"
     )
     expect_error(
         do.call(
             pb_materialize_step_result,
-            c(base_args, list(result = arbitrary_bench_result))
+            c(base_args, list(result = malformed))
         ),
-        "must be a pb_step_result"
+        "Invalid `pb_step_result`"
     )
-    malformed_results <- list(
-        structure(
-            list(data = fixture$input),
-            class = "pb_step_result"
-        ),
-        structure(
-            list(data = fixture$input, artifacts = list(), extra = TRUE),
-            class = "pb_step_result"
-        ),
-        structure(
-            list(data = fixture$input, artifacts = "not-a-list"),
-            class = "pb_step_result"
-        )
-    )
-    for (malformed in malformed_results) {
-        expect_error(
-            do.call(
-                pb_materialize_step_result,
-                c(base_args, list(result = malformed))
-            ),
-            "Invalid `pb_step_result`"
-        )
-    }
+    expect_identical(fixture$state$calls, 0L)
 })
 
 test_that("materialization exposes no identity override or validation bypass", {

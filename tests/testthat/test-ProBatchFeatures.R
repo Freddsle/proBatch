@@ -73,6 +73,386 @@ test_that("constructor (wide) builds a valid ProBatchFeatures object", {
     expect_equal(rownames(colData(se)), colnames(example_proteome_matrix))
 })
 
+test_that("strict assay extraction preserves missing and nonfinite values", {
+    input <- matrix(
+        c(NA_real_, NaN, Inf, -Inf, 5, 6),
+        nrow = 3L,
+        dimnames = list(c("f3", " f1 ", "f2"), c("s2", "s1"))
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    before <- object
+
+    expect_identical(
+        suppressMessages(pb_assay_matrix(object, strict = TRUE)),
+        input
+    )
+    expect_identical(
+        suppressMessages(pb_assay_matrix(
+            object,
+            "feature::raw",
+            strict = TRUE
+        )),
+        input
+    )
+    expect_identical(object, before)
+
+    unnamed <- input
+    rownames(unnamed) <- NULL
+    legacy <- suppressMessages(ProBatchFeatures(unnamed, name = "raw"))
+    expect_identical(
+        suppressMessages(pb_assay_matrix(legacy)),
+        unnamed
+    )
+    expect_error(
+        suppressMessages(pb_assay_matrix(legacy, strict = TRUE)),
+        "feature axis must be named"
+    )
+
+    for (strict in list(NULL, NA, logical(), c(TRUE, FALSE), 1, "TRUE")) {
+        expect_error(
+            suppressMessages(pb_assay_matrix(object, strict = strict)),
+            "strict"
+        )
+    }
+})
+
+test_that("pipeline inputs are validated before registered methods are called", {
+    step <- "pipeline_input_validation_test"
+    pb_unregister_steps("testthat", steps = step)
+    on.exit(pb_unregister_steps("testthat", steps = step), add = TRUE)
+    input <- matrix(
+        seq_len(4L),
+        nrow = 2L,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    before <- object
+    calls <- 0L
+    pb_register_step(
+        step,
+        function(data_matrix) {
+            calls <<- calls + 1L
+            data_matrix
+        },
+        package = "testthat"
+    )
+
+    invalid <- list(
+        seq_len(4L),
+        as.data.frame(input),
+        matrix("1", 2L, 2L, dimnames = dimnames(input)),
+        matrix(TRUE, 2L, 2L, dimnames = dimnames(input)),
+        array(seq_len(8L), c(2L, 2L, 2L)),
+        input[FALSE, , drop = FALSE],
+        input[, FALSE, drop = FALSE]
+    )
+    for (axis in seq_len(2L)) {
+        for (ids in list(
+            NULL,
+            c("duplicate", "duplicate"),
+            c(NA_character_, "valid"),
+            c("", "valid"),
+            c(" \t\r\n", "valid")
+        )) {
+            bad <- input
+            axes <- dimnames(bad)
+            axes[axis] <- list(ids)
+            dimnames(bad) <- axes
+            invalid[[length(invalid) + 1L]] <- bad
+        }
+    }
+    if (requireNamespace("DelayedArray", quietly = TRUE)) {
+        invalid[[length(invalid) + 1L]] <- DelayedArray::DelayedArray(input)
+    }
+
+    # QFeatures rejects some malformed assays before pipeline validation.
+    # Substitute only the low-level read from an otherwise valid container.
+    returned <- input
+    testthat::local_mocked_bindings(
+        assay = function(...) returned,
+        .package = "proBatch"
+    )
+    for (bad in invalid) {
+        returned <- bad
+        expect_error(
+            suppressMessages(pb_transform(
+                object,
+                from = "feature::raw",
+                steps = step,
+                backend = "memory"
+            )),
+            "numeric matrix|at least one feature and one sample|axis"
+        )
+        expect_identical(calls, 0L)
+        expect_error(
+            suppressMessages(pb_eval(
+                object,
+                from = "feature::raw",
+                steps = step
+            )),
+            "numeric matrix|at least one feature and one sample|axis"
+        )
+        expect_identical(calls, 0L)
+
+        returned <- input
+        expect_error(
+            suppressMessages(proBatch:::.pb_apply_step(
+                object,
+                from = "feature::raw",
+                step = step,
+                fun = step,
+                .base_m = bad,
+                backend = "memory"
+            )),
+            "numeric matrix|at least one feature and one sample|axis"
+        )
+        expect_identical(calls, 0L)
+    }
+    expect_identical(object, before)
+})
+
+test_that("pipeline validation preserves missing and nonfinite method inputs", {
+    step <- "pipeline_nonfinite_input_test"
+    pb_unregister_steps("testthat", steps = step)
+    on.exit(pb_unregister_steps("testthat", steps = step), add = TRUE)
+    input <- matrix(
+        c(NA_real_, NaN, Inf, -Inf, 5, 6),
+        nrow = 3L,
+        dimnames = list(c("f3", " f1 ", "f2"), c("s2", "s1"))
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    before <- object
+    seen <- list()
+    pb_register_step(
+        step,
+        function(data_matrix) {
+            seen[[length(seen) + 1L]] <<- data_matrix
+            data_matrix
+        },
+        package = "testthat"
+    )
+
+    transformed <- suppressMessages(pb_transform(
+        object,
+        from = "feature::raw",
+        steps = rep(step, 2L),
+        fast_steps = step,
+        store_fast_steps = FALSE,
+        final_name = "feature::nonfinite",
+        backend = "memory"
+    ))
+    expect_identical(seen, list(input, input))
+    expect_false(get_operation_log(transformed)$to[[1L]] %in% names(transformed))
+    expect_identical(
+        suppressMessages(pb_assay_matrix(transformed, "feature::nonfinite")),
+        input
+    )
+
+    seen <- list()
+    expect_identical(
+        suppressMessages(pb_eval(
+            object,
+            from = "feature::raw",
+            steps = rep(step, 2L)
+        )),
+        input
+    )
+    expect_identical(seen, list(input, input))
+    expect_identical(object, before)
+})
+
+test_that("invalid virtual assay inputs never reach the requested method", {
+    steps <- c("pipeline_replay_input_test", "pipeline_replay_consumer_test")
+    pb_unregister_steps("testthat", steps = steps)
+    on.exit(pb_unregister_steps("testthat", steps = steps), add = TRUE)
+    input <- matrix(
+        seq_len(4L),
+        nrow = 2L,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    returned <- input
+    calls <- 0L
+    pb_register_step(
+        steps[[1L]],
+        function(data_matrix) returned,
+        package = "testthat"
+    )
+    pb_register_step(
+        steps[[2L]],
+        function(data_matrix) {
+            calls <<- calls + 1L
+            data_matrix
+        },
+        package = "testthat"
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    virtual <- suppressMessages(pb_transform(
+        object,
+        from = "feature::raw",
+        steps = rep(steps[[1L]], 2L),
+        fast_steps = steps[[1L]],
+        store_fast_steps = FALSE,
+        backend = "memory"
+    ))
+    target <- get_operation_log(virtual)$to[[1L]]
+    expect_false(target %in% names(virtual))
+    before <- virtual
+    rownames(returned) <- NULL
+    expect_error(
+        suppressMessages(pb_transform(
+            virtual,
+            from = target,
+            steps = steps[[2L]],
+            backend = "memory"
+        )),
+        "feature axis must be named"
+    )
+    expect_identical(calls, 0L)
+    expect_error(
+        suppressMessages(pb_eval(
+            virtual,
+            from = target,
+            steps = steps[[2L]]
+        )),
+        "feature axis must be named"
+    )
+    expect_identical(calls, 0L)
+    expect_identical(virtual, before)
+})
+
+test_that("strict assay extraction rejects malformed stored matrix axes", {
+    input <- matrix(
+        seq_len(6L),
+        nrow = 3L,
+        dimnames = list(paste0("f", 1:3), c("s1", "s2"))
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    returned <- input
+
+    # QFeatures rejects some malformed axes before extraction can inspect them.
+    # Keep a real container and substitute only its low-level assay read.
+    testthat::local_mocked_bindings(
+        assay = function(...) returned,
+        .package = "proBatch"
+    )
+    for (axis in seq_len(2L)) {
+        for (ids in list(
+            NULL,
+            c(NA_character_, "f2", "f3"),
+            c("", "f2", "f3"),
+            c(" \t\n", "f2", "f3"),
+            rep("duplicate", 3L)
+        )) {
+            returned <- input
+            axes <- dimnames(returned)
+            axes[axis] <- list(
+                if (is.null(ids)) {
+                    NULL
+                } else {
+                    ids[seq_len(dim(input)[axis])]
+                }
+            )
+            dimnames(returned) <- axes
+            before <- returned
+            expect_error(
+                suppressMessages(pb_assay_matrix(object, strict = TRUE)),
+                "axis"
+            )
+            expect_identical(returned, before)
+        }
+    }
+    for (invalid in list(
+        input[FALSE, , drop = FALSE],
+        input[, FALSE, drop = FALSE],
+        matrix("value", nrow = 3L, ncol = 2L, dimnames = dimnames(input)),
+        as.data.frame(input)
+    )) {
+        returned <- invalid
+        expect_error(
+            suppressMessages(pb_assay_matrix(object, strict = TRUE)),
+            "numeric matrix|at least one feature and one sample"
+        )
+        expect_identical(returned, invalid)
+    }
+})
+
+test_that("strict assay extraction validates the matrix returned by replay", {
+    step <- "strict_assay_replay_test"
+    pb_unregister_steps("testthat", steps = step)
+    on.exit(pb_unregister_steps("testthat", steps = step), add = TRUE)
+    input <- matrix(
+        c(NA_real_, NaN, Inf, -Inf, 5, 6),
+        nrow = 3L,
+        dimnames = list(paste0("f", 1:3), c("s1", "s2"))
+    )
+    state <- new.env(parent = emptyenv())
+    state$output <- input
+    state$calls <- 0L
+    pb_register_step(
+        step,
+        function(data_matrix) {
+            state$calls <- state$calls + 1L
+            state$output
+        },
+        package = "testthat"
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    virtual <- suppressMessages(pb_transform(
+        object,
+        from = "feature::raw",
+        steps = rep(step, 2L),
+        fast_steps = step,
+        store_fast_steps = FALSE,
+        backend = "memory"
+    ))
+    target <- paste0("feature::", step, "_on_raw")
+    expect_false(target %in% names(virtual))
+    before <- virtual
+    calls <- state$calls
+    expect_identical(
+        suppressMessages(pb_assay_matrix(virtual, target, strict = TRUE)),
+        input
+    )
+    expect_identical(state$calls, calls + 1L)
+    expect_identical(virtual, before)
+
+    rownames(state$output) <- NULL
+    expect_identical(
+        suppressMessages(pb_assay_matrix(virtual, target)),
+        state$output
+    )
+    expect_error(
+        suppressMessages(pb_assay_matrix(virtual, target, strict = TRUE)),
+        "feature axis must be named"
+    )
+    expect_identical(virtual, before)
+})
+
+test_that("strict assay extraction rejects delayed storage without coercion", {
+    skip_if_not_installed("DelayedArray")
+    input <- matrix(
+        c(NA_real_, 2, 3, 4),
+        nrow = 2L,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    object <- suppressMessages(ProBatchFeatures(input, name = "raw"))
+    delayed <- DelayedArray::DelayedArray(input)
+    stored <- object[["feature::raw"]]
+    SummarizedExperiment::assay(stored, "intensity") <- delayed
+    object[["feature::raw"]] <- stored
+    before <- object
+
+    expect_identical(
+        suppressMessages(pb_assay_matrix(object)),
+        delayed
+    )
+    expect_error(
+        suppressMessages(pb_assay_matrix(object, strict = TRUE)),
+        "numeric matrix"
+    )
+    expect_identical(object, before)
+})
+
 test_that("constructor errors on malformed inputs (wide)", {
     data(example_proteome_matrix, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -1416,25 +1796,23 @@ test_that("internal add-assay-with-link skips missing feature axes", {
     expect_true("feature::raw_copy" %in% names(result))
     expect_false(isTRUE(S4Vectors::metadata(result)$linked_last))
 
-    transformed <- pb_transform(
-        pbf,
-        from = "feature::raw",
-        steps = "log2",
-        store_fast_steps = TRUE
+    expect_error(
+        pb_transform(
+            pbf,
+            from = "feature::raw",
+            steps = "log2",
+            store_fast_steps = TRUE
+        ),
+        "feature axis must be named"
     )
-    transformed_matrix <- suppressMessages(
-        pb_assay_matrix(transformed, "feature::log2_on_raw")
+    expect_error(
+        pb_eval(
+            pbf,
+            from = "feature::raw",
+            steps = "log2"
+        ),
+        "feature axis must be named"
     )
-    expect_null(rownames(transformed_matrix))
-    expect_equal(transformed_matrix, log2(source_matrix + 1))
-
-    evaluated_matrix <- pb_eval(
-        pbf,
-        from = "feature::raw",
-        steps = "log2"
-    )
-    expect_null(rownames(evaluated_matrix))
-    expect_equal(evaluated_matrix, log2(source_matrix + 1))
 })
 
 test_that("show() prints chain and step count", {

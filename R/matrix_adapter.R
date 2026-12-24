@@ -1,9 +1,39 @@
+#' Validate a feature-by-sample matrix without changing it
+#'
+#' Requires a numeric matrix with at least one feature and one sample. Both
+#' axes must have unique, non-missing identifiers that are not empty or entirely
+#' whitespace. Identifiers are checked without trimming or replacing them.
+#' Missing values (including `NA` and `NaN`) and infinite values are allowed;
+#' missing-value handling and finite-value requirements are separate policies.
+#'
+#' @param data_matrix Numeric matrix with features in rows and samples in
+#'   columns. Matrix-like objects and data frames are not coerced.
+#' @return `data_matrix`, invisibly and unchanged. Invalid input causes an error.
+#' @seealso [pb_assay_matrix()], [pb_apply_matrix_method()],
+#'   [pb_materialize_step_result()]
+#' @export
+#' @md
+#' @examples
+#' input <- matrix(
+#'     c(1, NA_real_, 3, 4),
+#'     nrow = 2,
+#'     dimnames = list(c("f1", "f2"), c("s1", "s2"))
+#' )
+#' pb_validate_matrix(input)
+pb_validate_matrix <- function(data_matrix) {
+    .pb_validate_matrix(data_matrix, "`data_matrix`")
+    invisible(data_matrix)
+}
+
 #' Apply a matrix-oriented method safely
 #'
 #' Converts supported inputs to a numeric feature-by-sample matrix, aligns
 #' sample annotation by identifiers, invokes a function or registered step,
 #' validates its result, and reconstructs long data without
 #' joins or Cartesian expansion.
+#' Input matrices satisfy \code{pb_validate_matrix()} before missing-value
+#' handling and invocation. Returned matrices use the same validator before
+#' any long-output restoration.
 #'
 #' @param x Numeric feature-by-sample matrix or long data frame.
 #'   \code{ProBatchFeatures} objects must be transformed with
@@ -146,7 +176,7 @@ pb_apply_matrix_method <- function(
 
     prepared <- if (identical(input_kind, "matrix")) {
         list(
-            matrix = .pb_adapter_validate_matrix(x, "Input matrix"),
+            matrix = x,
             original = NULL
         )
     } else {
@@ -158,6 +188,7 @@ pb_apply_matrix_method <- function(
         )
     }
 
+    .pb_validate_matrix(prepared$matrix, "Input matrix")
     working <- .pb_adapter_apply_missing(
         prepared$matrix,
         missing = missing_policy$policy,
@@ -226,7 +257,11 @@ pb_apply_matrix_method <- function(
     value
 }
 
-.pb_adapter_validate_matrix <- function(value, context) {
+.pb_validate_matrix <- function(
+    value,
+    context,
+    allow_blank_identifiers = FALSE
+) {
     if (!is.matrix(value) || !is.numeric(value)) {
         stop(context, " must be a numeric matrix.", call. = FALSE)
     }
@@ -238,14 +273,22 @@ pb_apply_matrix_method <- function(
         )
     }
 
-    rownames(value) <- .pb_validate_identifiers(
-        rownames(value),
-        paste0(context, " feature axis")
-    )
-    colnames(value) <- .pb_validate_identifiers(
-        colnames(value),
-        paste0(context, " sample axis")
-    )
+    axes <- list(feature = rownames(value), sample = colnames(value))
+    for (axis in names(axes)) {
+        identifiers <- axes[[axis]]
+        axis_context <- paste0(context, " ", axis, " axis")
+        .pb_validate_identifiers(identifiers, axis_context)
+        if (
+            !allow_blank_identifiers &&
+                any(!nzchar(trimws(identifiers, whitespace = "[\\h\\v]")))
+        ) {
+            stop(
+                axis_context,
+                " contains blank identifiers.",
+                call. = FALSE
+            )
+        }
+    }
     value
 }
 
@@ -361,22 +404,21 @@ pb_apply_matrix_method <- function(
             "`sample_annotation` row names"
         )
     }
-    matches <- match(sample_ids, annotation_ids)
-    if (anyNA(matches)) {
-        stop(
-            "`sample_annotation` is missing sample identifier(s): ",
-            paste(sample_ids[is.na(matches)], collapse = ", "),
-            ".",
-            call. = FALSE
+    matches <- pb_match_identifiers(
+        sample_ids,
+        annotation_ids,
+        extras = "ignore"
+    )
+    annotation <- annotation[matches, , drop = FALSE]
+    if (sample_id_col %in% names(annotation)) {
+        # Preserve the table warning policy after extras have been removed.
+        check_sample_consistency(
+            annotation,
+            sample_id_col,
+            stats::setNames(data.frame(sample_ids), sample_id_col),
+            merge = FALSE
         )
     }
-
-    annotation <- annotation[matches, , drop = FALSE]
-    annotation <- .align_sample_annotation(
-        annotation,
-        sample_ids = sample_ids,
-        sample_id_col = sample_id_col
-    )
     rownames(annotation) <- sample_ids
     if (!(sample_id_col %in% names(annotation))) {
         annotation[[sample_id_col]] <- sample_ids
@@ -403,7 +445,9 @@ pb_apply_matrix_method <- function(
     result,
     input_matrix,
     missing,
-    allow_unnamed_features = FALSE
+    samples = "subset",
+    allow_unnamed_features = FALSE,
+    allow_blank_identifiers = FALSE
 ) {
     restore_unnamed_features <- isTRUE(allow_unnamed_features) &&
         is.null(rownames(input_matrix)) &&
@@ -430,45 +474,16 @@ pb_apply_matrix_method <- function(
         rownames(result) <- temporary_feature_ids
     }
 
-    result <- .pb_adapter_validate_matrix(result, "Method output")
-    unexpected_features <- setdiff(rownames(result), rownames(input_matrix))
-    unexpected_samples <- setdiff(colnames(result), colnames(input_matrix))
-    if (length(unexpected_features) || length(unexpected_samples)) {
-        stop(
-            "Method output introduced unknown identifier(s). Features: ",
-            paste(unexpected_features, collapse = ", "),
-            "; samples: ",
-            paste(unexpected_samples, collapse = ", "),
-            ".",
-            call. = FALSE
-        )
-    }
-
-    expected_feature_order <- rownames(input_matrix)[
-        rownames(input_matrix) %in% rownames(result)
-    ]
-    expected_sample_order <- colnames(input_matrix)[
-        colnames(input_matrix) %in% colnames(result)
-    ]
-    if (
-        !identical(rownames(result), expected_feature_order) ||
-            !identical(colnames(result), expected_sample_order)
-    ) {
-        stop(
-            "Method output must preserve input feature and sample order; ",
-            "ordered subsetting is allowed.",
-            call. = FALSE
-        )
-    }
-    if (!identical(missing, "keep") && anyNA(result)) {
-        stop(
-            "Method output contains missing values that are incompatible with ",
-            "`missing = \"",
-            missing,
-            "\"`.",
-            call. = FALSE
-        )
-    }
+    result <- .pb_validate_matrix_output(
+        result,
+        input_matrix,
+        features = "subset",
+        samples = samples,
+        allow_na = identical(missing, "keep"),
+        allow_nan = identical(missing, "keep"),
+        allow_infinite = TRUE,
+        allow_blank_identifiers = allow_blank_identifiers
+    )
     if (restore_unnamed_features) {
         rownames(result) <- NULL
     }

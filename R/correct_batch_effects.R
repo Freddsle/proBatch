@@ -1208,7 +1208,6 @@ correct_batch_effects <- function(
                     rownames(sample_annotation),
                     "`sample_annotation` row names"
                 )
-                matches <- match(sample_ids, annotation_ids)
             } else {
                 stop(sprintf(
                     "Sample ID column %s is not defined in sample annotation",
@@ -1234,27 +1233,23 @@ correct_batch_effects <- function(
                 sample_annotation[[sample_id_col]],
                 "`sample_annotation` sample identifiers"
             )
-            matches <- match(sample_ids, annotation_ids)
         }
     } else if (!is.null(rownames(sample_annotation))) {
         annotation_ids <- .pb_validate_identifiers(
             rownames(sample_annotation),
             "`sample_annotation` row names"
         )
-        matches <- match(sample_ids, annotation_ids)
     } else {
         stop(
             "Either sample_id_col must be supplied or sample_annotation must have rownames"
         )
     }
 
-    if (anyNA(matches)) {
-        stop(
-            "sample_annotation is missing entries for: ",
-            paste(sample_ids[is.na(matches)], collapse = ", ")
-        )
-    }
-
+    matches <- pb_match_identifiers(
+        sample_ids,
+        annotation_ids,
+        extras = "ignore"
+    )
     sample_annotation[matches, , drop = FALSE]
 }
 
