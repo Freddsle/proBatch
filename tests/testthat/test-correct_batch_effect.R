@@ -136,7 +136,7 @@ test_that("adjust_batch_trend", {
 })
 
 
-test_that("correct_with_ComBat_df", {
+test_that("correct_with_ComBat matches sva for long data", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
 
@@ -327,18 +327,10 @@ test_that("ComBat entry points forward supported engine arguments", {
         mean.only = TRUE,
         ref.batch = "b1"
     )
-    compatibility <- suppressWarnings(correct_with_ComBat_dm(
-        data_matrix,
-        annotation,
-        fill_the_missing = "error",
-        mean.only = TRUE,
-        ref.batch = "b1"
-    ))
 
     expect_equal(direct, data_matrix)
     expect_s3_class(direct_long, "data.frame")
-    expect_equal(compatibility, data_matrix)
-    expect_length(calls, 3L)
+    expect_length(calls, 2L)
     for (arguments in calls) {
         expect_true(arguments$mean.only)
         expect_identical(arguments$ref.batch, "b1")
@@ -963,20 +955,7 @@ test_that("ComBat exemptions require exact variance without NA removal", {
     }
 })
 
-# test_that("center_feature_batch_means_df", {
-#     data(example_proteome, package = "proBatch")
-#     data(example_sample_annotation, package = "proBatch")
-
-#     rows <- which(example_proteome$peptide_group_label == "10062_NVGVSFYADKPEVTQEQK_3")
-#     proteome <- example_proteome[rows, ]
-#     means_df <- center_feature_batch_means_df(proteome, example_sample_annotation, no_fit_imputed = FALSE)
-
-#     n_batch <- length(unique(means_df$MS_batch))
-#     expect_equal(length(unique(means_df$diff)), n_batch)
-#     expect_equal(length(unique(means_df$mean_batch)), n_batch)
-# })
-
-test_that("correct_batch_effects_df wrapper", {
+test_that("correct_batch_effects returns long data", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
 
@@ -1001,7 +980,7 @@ test_that("correct_batch_effects_df wrapper", {
     expect_equal(nrow(corrected), nrow(short_df))
 })
 
-test_that("correct_batch_effects_dm returns matrix", {
+test_that("correct_batch_effects returns a matrix", {
     pb_test_load_example_data()
 
     corrected <- correct_batch_effects(
@@ -1017,102 +996,24 @@ test_that("correct_batch_effects_dm returns matrix", {
     expect_equal(dim(corrected), dim(example_proteome_matrix))
 })
 
-test_that("deprecated batch-correction wrappers forward compatibility calls", {
-    forwarded <- list()
-    remove_forwarded <- list()
-    testthat::local_mocked_bindings(
-        correct_batch_effects = function(...) {
-            arguments <- list(...)
-            forwarded[[length(forwarded) + 1L]] <<- arguments
-            arguments$x
-        },
-        correct_with_removeBatchEffect = function(...) {
-            arguments <- list(...)
-            remove_forwarded[[length(remove_forwarded) + 1L]] <<- arguments
-            arguments$x
-        },
-        .package = "proBatch"
-    )
+defunct_wrappers <- c(
+    center_feature_batch_medians_df = "center_feature_batch",
+    center_feature_batch_medians_dm = "center_feature_batch",
+    center_feature_batch_means_df = "center_feature_batch",
+    center_feature_batch_means_dm = "center_feature_batch",
+    correct_with_ComBat_df = "correct_with_ComBat",
+    correct_with_ComBat_dm = "correct_with_ComBat",
+    correct_with_removeBatchEffect_df = "correct_with_removeBatchEffect",
+    correct_with_removeBatchEffect_dm = "correct_with_removeBatchEffect",
+    correct_batch_effects_df = "correct_batch_effects",
+    correct_batch_effects_dm = "correct_batch_effects"
+)
 
-    data_matrix <- matrix(
-        1:4,
-        nrow = 2,
-        dimnames = list(c("f1", "f2"), c("s1", "s2"))
-    )
-    annotation <- data.frame(
-        FullRunName = colnames(data_matrix),
-        MS_batch = c("b1", "b2"),
-        Condition = c("A", "B"),
-        stringsAsFactors = FALSE
-    )
-    df_long <- data.frame(
-        peptide_group_label = rep(
-            rownames(data_matrix),
-            times = ncol(data_matrix)
-        ),
-        FullRunName = rep(colnames(data_matrix), each = nrow(data_matrix)),
-        Intensity = as.vector(data_matrix),
-        stringsAsFactors = FALSE
-    )
-
-    expect_warning(
-        df_result <- correct_batch_effects_df(
-            df_long,
-            annotation,
-            fill_the_missing = "keep"
-        ),
-        "deprecated"
-    )
-    expect_warning(
-        dm_result <- correct_batch_effects_dm(
-            data_matrix,
-            annotation,
-            fill_the_missing = "keep"
-        ),
-        "deprecated"
-    )
-    expect_warning(
-        dm_remove_result <- correct_batch_effects_dm(
-            data_matrix,
-            annotation,
-            discrete_func = "removeBatchEffect",
-            fill_the_missing = "keep"
-        ),
-        "deprecated"
-    )
-    expect_warning(
-        remove_result <- correct_with_removeBatchEffect_dm(
-            data_matrix,
-            annotation,
-            covariates_cols = "Condition",
-            fill_the_missing = "keep",
-            robust = TRUE
-        ),
-        "deprecated"
-    )
-
-    expect_identical(df_result, df_long)
-    expect_identical(dm_result, data_matrix)
-    expect_identical(dm_remove_result, data_matrix)
-    expect_identical(remove_result, data_matrix)
-    expect_length(forwarded, 3L)
-    expect_length(remove_forwarded, 1L)
-    expect_identical(forwarded[[1L]]$format, "long")
-    expect_identical(forwarded[[2L]]$format, "wide")
-    expect_identical(forwarded[[3L]]$format, "wide")
-    expect_identical(forwarded[[1L]]$discrete_func, "MedianCentering")
-    expect_identical(forwarded[[2L]]$discrete_func, "MedianCentering")
-    expect_identical(forwarded[[3L]]$discrete_func, "removeBatchEffect")
-    expect_identical(forwarded[[1L]]$fill_the_missing, "keep")
-    expect_identical(forwarded[[2L]]$fill_the_missing, "keep")
-    expect_identical(forwarded[[3L]]$fill_the_missing, "keep")
-    expect_identical(remove_forwarded[[1L]]$format, "wide")
-    expect_identical(
-        remove_forwarded[[1L]]$covariates_cols,
-        "Condition"
-    )
-    expect_identical(remove_forwarded[[1L]]$fill_the_missing, "keep")
-    expect_true(remove_forwarded[[1L]]$robust)
+test_that("suffixed correction wrappers are defunct", {
+    for (wrapper in names(defunct_wrappers)) {
+        error <- expect_error(do.call(wrapper, list()), class = "defunctError")
+        expect_identical(error$new, defunct_wrappers[[wrapper]])
+    }
 })
 
 test_that("correction wrappers have one top-level definition each", {
@@ -1170,11 +1071,7 @@ test_that("correction wrappers have one top-level definition each", {
     )
     definitions <- definitions[!is.na(definitions)]
 
-    wrapper_symbols <- c(
-        "correct_batch_effects_df",
-        "correct_batch_effects_dm",
-        "correct_with_removeBatchEffect_dm"
-    )
+    wrapper_symbols <- names(defunct_wrappers)
     definition_counts <- vapply(
         wrapper_symbols,
         function(symbol) sum(definitions == symbol),
