@@ -4,7 +4,7 @@
 \alias{pb_assay_matrix}
 \title{Convenience accessor for stored or virtual assay matrices}
 \usage{
-pb_assay_matrix(object, assay = NULL, name = "intensity")
+pb_assay_matrix(object, assay = NULL, name = "intensity", strict = FALSE)
 }
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
@@ -12,16 +12,26 @@ pb_assay_matrix(object, assay = NULL, name = "intensity")
 \item{assay}{Assay identifier to extract; defaults to the current assay.}
 
 \item{name}{Assay entry to read from the underlying \code{SummarizedExperiment}.}
+
+\item{strict}{Logical; if \code{TRUE}, apply \code{\link[=pb_validate_matrix]{pb_validate_matrix()}} to the
+extracted or replayed value without coercion. The default preserves
+matrix-like storage and assays with unnamed features.}
 }
 \value{
 Assay data with features in rows and samples in columns. In-memory
 assays return a matrix; HDF5-backed assays may return a \code{DelayedMatrix}.
+With \code{strict = TRUE}, returns a numeric matrix with nonempty dimensions
+and unique, non-missing, nonblank identifiers on both axes. \code{NA} and
+nonfinite values are allowed; a \code{DelayedMatrix} fails strict validation.
 }
 \description{
 Stored assays are read directly. A virtual target recorded in the operation
 log is replayed through its recorded canonical step and provider; replay
 fails with guidance if that provider is no longer registered or available.
-Ambiguous or cyclic operation-log lineage also causes an error.
+Replay also fails if the stored assay it starts from was changed in place
+or subset after the virtual target was derived from it, because the stored
+data no longer match the recorded lineage. Ambiguous or cyclic
+operation-log lineage also causes an error.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

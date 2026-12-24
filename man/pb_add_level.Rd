@@ -29,7 +29,8 @@ pb_add_level(
 
 \item{to_level}{e.g. "protein"}
 
-\item{to_pipeline}{optional pipeline name (default carries over from 'from')}
+\item{to_pipeline}{Pipeline name of the new assay. Defaults to the pipeline
+of \code{from}, with a message if that is not \code{"raw"}.}
 
 \item{name}{Optional final assay name override in
 \verb{<level>::<pipeline>} form. Stored assays and virtual operation-log

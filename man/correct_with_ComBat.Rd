@@ -58,7 +58,11 @@ batch comparison (or other, non-batch factor to be mapped to color in plots).}
 
 \item{fill_the_missing}{Missing-value policy prior to ComBat:
 \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
-\code{"fill"}. ComBat still requires the resulting matrix to be NA-free.}
+\code{"fill"}. \code{"keep"} passes NA to \code{sva::ComBat()}.
+Fitted features need at least two observations per batch, or one in
+mean-only mode (\code{mean.only = TRUE}, automatic for single-sample batches).
+Rows sva excludes for zero within-batch variance remain unchanged and
+bypass this check; they are not batch-corrected.}
 
 \item{keep_all}{For long format, columns to retain (see
 \code{subset_keep_cols()}).}
@@ -75,7 +79,9 @@ output data, which means argument value has to be set to \code{m_score}.}
 this argument value has to be set to \code{2} (this is an \code{m_score}
 value for imputed values (requant values).}
 
-\item{...}{Further arguments passed to \code{sva::ComBat()}.}
+\item{...}{Further arguments passed to \code{sva::ComBat()}, for example
+\code{ref.batch} for reference-batch correction, which returns that batch
+unchanged.}
 
 \item{fill_value}{Finite numeric scalar used only with
 \code{fill_the_missing = "fill"}.}
@@ -88,6 +94,11 @@ Adjusts for discrete batch effects using \code{ComBat}.
 Works for long-format data frames and wide matrices via \code{format}.
 Optionally accepts covariates through
 \code{covariates_cols} (passed as \code{mod}).
+}
+\note{
+Counts do not establish model rank or positive residual variance.
+  Sparse fits may fail or return nonfinite values; the alternative
+  policies are \code{"drop_features"} and \code{"fill"}.
 }
 \examples{
 data(

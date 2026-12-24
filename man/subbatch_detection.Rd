@@ -35,15 +35,21 @@ batch comparison (or other, non-batch factor to be mapped to color in plots).}
 
 \item{k_max}{maximum number of clusters to evaluate per batch.}
 
-\item{pbf_name}{Assay name used when `data_matrix` is a `ProBatchFeatures`
-object. If `NULL`, [pb_current_assay()] is used.}
+\item{pbf_name}{Assay name used when \code{data_matrix} is a \code{ProBatchFeatures}
+object. If \code{NULL}, \code{\link[=pb_current_assay]{pb_current_assay()}} is used.}
 }
 \value{
 A list with per-sample assignments, per-batch summaries, and
-  suggestions. The object has class \code{"pb_subbatches"}.
+suggestions. The object has class \code{"pb_subbatches"}.
 }
 \description{
 Detect sub-batches within batches
+}
+\details{
+The function does not adjust for biological covariates, so groups
+such as the Glu and Pyr conditions in \code{\link{example_ecoli_data}} can appear as
+sub-batches. Check sub-batches against the biological annotation, or run
+the function separately for each biological group.
 }
 \examples{
 data("example_ecoli_data", package = "proBatch")

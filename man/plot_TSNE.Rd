@@ -150,7 +150,7 @@ Compute t-SNE with samples as observations (matrix columns) and return a
 static \code{ggplot} by default. Interactive Plotly rendering is optional.
 }
 \details{
-Each input assay must contain at least two samples.
+Each input assay must contain at least four samples.
 }
 \examples{
 sample_ids <- paste0("sample_", seq_len(8))

@@ -25,7 +25,8 @@ plot_grouped_NA_heatmap(x, ...)
   draw = TRUE,
   main = NULL,
   force_binarization = FALSE,
-  ...
+  ...,
+  color_scheme = "brewer"
 )
 
 \method{plot_grouped_NA_heatmap}{ProBatchFeatures}(
@@ -47,7 +48,8 @@ plot_grouped_NA_heatmap(x, ...)
   draw = TRUE,
   use_subset = TRUE,
   force_binarization = FALSE,
-  ...
+  ...,
+  color_scheme = "brewer"
 )
 }
 \arguments{
@@ -55,7 +57,8 @@ plot_grouped_NA_heatmap(x, ...)
 `ProBatchFeatures` object. The default method accepts any matrix-like
 input (including `SummarizedExperiment`).}
 
-\item{...}{Additional parameters forwarded to [pheatmap::pheatmap()].}
+\item{...}{Additional parameters forwarded to [pheatmap::pheatmap()]. Cells
+have no borders unless `border_color` is supplied.}
 
 \item{sample_annotation}{Optional data frame with sample-level metadata. Row
 names (or the column specified via `sample_id_col`) must match the column
@@ -74,7 +77,8 @@ generated group metadata.}
 \item{label_by}{Optional grouping column used for the grouped column labels.
 The default, `NULL`, displays generated labels containing all grouping
 values and the group size. The generated label column
-is named `.group_label`.}
+is named `.group_label`. For up to 20 groups, the labels use the full
+`fontsize` unless `fontsize_col` is supplied.}
 
 \item{cluster_samples, cluster_features}{Logical flags controlling whether the
 heatmap columns/rows are clustered.}
@@ -85,13 +89,15 @@ drawn for the clustered rows/columns.}
 \item{missing_color, valid_color}{Colours used for missing (`0`) and observed
 (`1`) values respectively.}
 
-\item{col_vector}{Optional vector of colours that will be recycled to colour
-the unique values of `color_by`.}
+\item{col_vector}{Optional vector of colours recycled over the unique values
+of `color_by` in order of appearance. Takes precedence over
+`color_scheme`.}
 
 \item{drop_complete}{Logical, drop features without any missing values before
 plotting. Defaults to `TRUE` to focus on missingness patterns.}
 
-\item{draw}{Logical, draw the heatmap(s). Set to
+\item{draw}{Logical, draw the heatmap(s) on the active graphics device,
+which stays active afterwards. Set to
 `FALSE` to obtain the grob(s) without plotting. For multiple assays, the
 arranged grob is returned invisibly when `draw = TRUE`.}
 
@@ -103,6 +109,10 @@ observed fractions. Use `FALSE` (default) to retain fractions, `TRUE` to
 use `0.5`, or a single numeric value in `[0, 1]` to mark group cells with
 observed fraction greater than or equal to the threshold as present and
 lower values as missing.}
+
+\item{color_scheme}{Colours of the `color_by` annotation: `"brewer"`
+(default), a vector of colours named by the values of `color_by`, or a
+named list such as returned by [sample_annotation_to_colors()].}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
 `NULL`, the most recent assay returned by [pb_current_assay()] is used.

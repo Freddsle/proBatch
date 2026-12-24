@@ -14,8 +14,8 @@ get_chain(object, as_string = FALSE, assay = NULL)
 of the form \code{"combat_on_mediannorm_on_log"}.}
 
 \item{assay}{Optional assay identifier. When supplied, derive that assay's
-lineage from operation-log edges. When \code{NULL}, return the
-legacy global \code{chain} slot.}
+lineage from operation-log edges, as \code{\link[=pb_assay_lineage]{pb_assay_lineage()}} does. When
+\code{NULL}, return the legacy global \code{chain} slot.}
 }
 \value{
 Character vector or string describing the processing chain.
@@ -27,6 +27,15 @@ Retrieve operation chain as vector or single string
 \details{
 Logged lineage is validated before a chain is returned. Ambiguous
 or cyclic lineage causes an error, including when \code{assay = NULL}.
+
+An assay's chain covers its complete lineage across levels, including
+level-changing steps such as \verb{add_level(protein)_byVar} from
+\code{\link[=pb_add_level]{pb_add_level()}} or \code{aggregate_ProteinID} from \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}.
+It includes the assay's own in-place operations, but not subset records
+(\link{ProBatchFeatures-subset}). An ancestor's in-place
+operations are included only if they were logged before the next assay of
+the lineage was derived from that ancestor, because later ones did not
+change the assay's data.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

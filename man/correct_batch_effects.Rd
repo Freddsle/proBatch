@@ -143,10 +143,10 @@ controlled by \code{format}.}
 
 \item{fill_the_missing}{Missing-value policy applied \emph{before} discrete
 correction: \code{"error"} (default), \code{"keep"},
-\code{"drop_features"}, or \code{"fill"}. With \code{"keep"}, missing
-values are passed through; ComBat still requires an NA-free matrix, while
-removeBatchEffect can model expression values containing NA. For one
-release, \code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
+\code{"drop_features"}, or \code{"fill"}. \code{"keep"} passes NA to the
+engine; see
+\code{\link{correct_with_ComBat}()} for ComBat limits. For one release,
+\code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
 or \code{"REMOVE"} are translated with a deprecation warning. Explicit
 \code{NULL} is an error.}
 
@@ -181,21 +181,13 @@ to a comparable scale. The following methods are available:
   \item \strong{Per-feature centering by median/mean}:
     \code{\link{center_feature_batch}()} — unified API for long
     (\code{"long"}) and wide (\code{"wide"}) data via \code{format}, and for
-    medians/means via \code{stat}. \emph{Deprecated wrappers}:
-    \code{center_feature_batch_medians_df()},
-    \code{center_feature_batch_means_df()},
-    \code{center_feature_batch_medians_dm()},
-    \code{center_feature_batch_means_dm()} now forward to
-    \code{center_feature_batch()} and emit deprecation warnings.
+    medians/means via \code{stat}.
 
   \item \strong{Discrete batch correction with ComBat}:
     \code{\link{correct_with_ComBat}()} adjusts for discrete batch effects
     using parametric or non-parametric empirical Bayes (Johnson et al.,
-    2007). \strong{Missing data:} ComBat requires an \emph{NA-free} matrix.
-    If your data contain missing values, use
-    \code{fill_the_missing = "drop_features"} to drop NA-containing features
-    or \code{fill_the_missing = "fill"} with an explicit \code{fill_value}
-    to impute before calling ComBat.
+    2007). \code{fill_the_missing = "keep"} preserves input NA; see
+    \code{\link{correct_with_ComBat}()} for support limits.
 
   \item \strong{Linear batch correction with limma}:
     \code{\link{correct_with_removeBatchEffect}()} removes linear batch
@@ -213,6 +205,8 @@ to a comparable scale. The following methods are available:
 
 Alternatively, use the wrapper \code{\link{correct_batch_effects}()} to
 combine continuous and/or discrete corrections in one call.
+\code{\link{proBatch-defunct}} lists the replacements of the defunct
+\code{_df} and \code{_dm} wrappers.
 
 Adjust batch signal trend with the custom (continuous) fit.
 Should be followed by discrete corrections, e.g.

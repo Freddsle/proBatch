@@ -24,7 +24,8 @@ plot_NA_heatmap(x, ...)
   drop_complete = TRUE,
   draw = TRUE,
   main = NULL,
-  ...
+  ...,
+  color_scheme = "brewer"
 )
 
 \method{plot_NA_heatmap}{ProBatchFeatures}(
@@ -45,7 +46,8 @@ plot_NA_heatmap(x, ...)
   ncol = NULL,
   draw = TRUE,
   use_subset = TRUE,
-  ...
+  ...,
+  color_scheme = "brewer"
 )
 }
 \arguments{
@@ -53,7 +55,8 @@ plot_NA_heatmap(x, ...)
 `ProBatchFeatures` object. The default method accepts any matrix-like
 input (including `SummarizedExperiment`).}
 
-\item{...}{Additional parameters forwarded to [pheatmap::pheatmap()].}
+\item{...}{Additional parameters forwarded to [pheatmap::pheatmap()]. Cells
+have no borders unless `border_color` is supplied.}
 
 \item{sample_annotation}{Optional data frame with sample-level metadata. Row
 names (or the column specified via `sample_id_col`) must match the column
@@ -81,18 +84,24 @@ drawn for the clustered rows/columns.}
 \item{missing_color, valid_color}{Colours used for missing (`0`) and observed
 (`1`) values respectively.}
 
-\item{col_vector}{Optional vector of colours that will be recycled to colour
-the unique values of `color_by`.}
+\item{col_vector}{Optional vector of colours recycled over the unique values
+of `color_by` in order of appearance. Takes precedence over
+`color_scheme`.}
 
 \item{drop_complete}{Logical, drop features without any missing values before
 plotting. Defaults to `TRUE` to focus on missingness patterns.}
 
-\item{draw}{Logical, draw the heatmap(s). Set to
+\item{draw}{Logical, draw the heatmap(s) on the active graphics device,
+which stays active afterwards. Set to
 `FALSE` to obtain the grob(s) without plotting. For multiple assays, the
 arranged grob is returned invisibly when `draw = TRUE`.}
 
 \item{main}{Optional title passed to
 [pheatmap::pheatmap()] for single assays.}
+
+\item{color_scheme}{Colours of the `color_by` annotation: `"brewer"`
+(default), a vector of colours named by the values of `color_by`, or a
+named list such as returned by [sample_annotation_to_colors()].}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
 `NULL`, the most recent assay returned by [pb_current_assay()] is used.

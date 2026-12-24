@@ -17,6 +17,9 @@
   pca_threshold = 0.6,
   variance_threshold = 0.01,
   path_to_save_results = NULL,
+  model = c("random", "fixed"),
+  interactions = FALSE,
+  term_order = NULL,
   ...
 )
 
@@ -57,7 +60,7 @@ are biologically meaningful covariates}
 
 \item{fill_the_missing}{numeric value determining how  missing values
 should be substituted. If \code{NULL}, features with missing values are
-excluded. If \code{NULL}, features with missing values are excluded.}
+excluded.}
 
 \item{pca_threshold}{the percentile value of the minimum amount of the
 variabilities that the selected principal components need to explain}
@@ -67,6 +70,20 @@ covariates needs to explain (the rest will be lumped together)}
 
 \item{path_to_save_results}{optional directory where aggregated PVCA results
 are written as \code{PVCA_results_aggregated.csv}.}
+
+\item{model}{\code{"random"} (default) delegates to \code{pvca::pvcaBatchAssess()},
+preserving its preprocessing and random main effects and all pairwise
+interactions. \code{"fixed"} fits categorical fixed effects to retained
+components, with additive main effects by default.}
+
+\item{interactions}{For \code{model = "fixed"}, one logical value; \code{TRUE} adds
+all pairwise interactions after the main effects. Defaults to \code{FALSE}.
+This argument does not control the random backend's interactions;
+requesting \code{TRUE} with \code{model = "random"} is an error.}
+
+\item{term_order}{For the fixed model, an optional permutation of retained
+factor names controlling sequential sums of squares. \code{NULL} uses
+\code{technical_factors} followed by \code{biological_factors}. See \code{calculate_PVCA()}.}
 
 \item{...}{Additional arguments forwarded between methods.}
 

@@ -9,13 +9,20 @@
 \alias{pb_groupfilterNA}
 \title{Apply \code{QFeatures} missing-data helpers to stored assays}
 \usage{
-pb_zeroIsNA(object, pbf_name = names(object), ...)
+pb_zeroIsNA(object, pbf_name = names(object), ..., force = FALSE)
 
-pb_infIsNA(object, pbf_name = names(object), ...)
+pb_infIsNA(object, pbf_name = names(object), ..., force = FALSE)
 
 pb_nNA(object, pbf_name = names(object), ...)
 
-pb_filterNA(object, pbf_name = NULL, inplace = FALSE, final_name = NULL, ...)
+pb_filterNA(
+  object,
+  pbf_name = NULL,
+  inplace = FALSE,
+  final_name = NULL,
+  ...,
+  force = FALSE
+)
 
 pb_groupfilterNA(
   object,
@@ -26,7 +33,8 @@ pb_groupfilterNA(
   inplace = FALSE,
   final_name = NULL,
   mask_failing = TRUE,
-  ...
+  ...,
+  force = FALSE
 )
 }
 \arguments{
@@ -37,6 +45,10 @@ pb_groupfilterNA(
 
 \item{...}{Additional parameters forwarded to the underlying
 \code{QFeatures} method where applicable.}
+
+\item{force}{If \code{TRUE}, remove the virtual assays an in-place change would
+invalidate, and the assays derived from them, instead of failing; see
+Details. Default: \code{FALSE}.}
 
 \item{inplace}{Logical (used by \code{pb_filterNA()} and
 \code{pb_groupfilterNA()}), whether to modify the object in place. Default:
@@ -99,6 +111,13 @@ prunes their hits to the retained features. In-place \code{pb_groupfilterNA()}
 replaces the assay directly and may remove affected links when feature
 rows change; QFeatures warns when this occurs. Use \code{inplace = FALSE} to
 keep existing links unchanged.
+
+Virtual (unstored) assays, such as the default \code{log2} step of
+\code{\link[=pb_transform]{pb_transform()}}, are recomputed from the stored assay they come from.
+Changing that assay in place would invalidate them, so the call stops
+with an error listing them. Run these helpers before transforming, filter
+with \code{inplace = FALSE}, or store those assays first
+(\code{pb_transform(..., store_fast_steps = TRUE)}).
 }
 \examples{
 values <- matrix(

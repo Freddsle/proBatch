@@ -28,6 +28,13 @@ input-ordered feature subset.
 \description{
 Evaluate a pipeline and return the matrix, without storing
 }
+\details{
+Before each step is invoked, its input must satisfy
+\code{\link[=pb_validate_matrix]{pb_validate_matrix()}}, including matrices returned by earlier steps.
+Unnamed or blank identifiers and matrix-like inputs such as \code{DelayedMatrix}
+now cause an error before the method runs. Missing and nonfinite values
+remain subject to the method's own policies.
+}
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------
 data("example_ecoli_data", package = "proBatch")

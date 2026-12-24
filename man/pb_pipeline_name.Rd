@@ -19,6 +19,16 @@ character(1) pipeline string like
 Pretty pipeline name derived from the assay
 }
 \details{
+The name covers the selected assay's level. It starts from the
+pipeline of the assay created by the last level-changing operation, such
+as \code{\link[=pb_add_level]{pb_add_level()}} or \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}, or of the lineage root when
+no operation changes level. Later steps follow, most recent first, joined
+by \verb{_on_}. In-place operations count as in \code{\link[=get_chain]{get_chain()}}. For example, a
+protein assay added from precursors as \code{protein::raw}, filtered in place,
+then log-transformed, normalized, and corrected is named
+\code{"combat_on_medianNorm_on_log2_on_filterNA_on_raw"}. Use \code{\link[=get_chain]{get_chain()}} or
+\code{\link[=pb_assay_lineage]{pb_assay_lineage()}} for the complete lineage across levels.
+
 The operation-log lineage must be unambiguous and acyclic.
 }
 \examples{

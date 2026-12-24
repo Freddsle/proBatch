@@ -143,6 +143,11 @@ normalization functions are implemented:
 }
 Alternatively, one can call normalization function with
 `normalize_data_dm()` wrapper.
+
+For long input, `normalize_data_df()` applies the optional log transform
+and normalization to `measure_col` and retains `feature_id_col` with
+`keep_all = "minimal"`. Both data-frame normalizers warn and use all values
+when `no_fit_imputed = TRUE` and `qual_col = NULL`.
 }
 \examples{
 data(

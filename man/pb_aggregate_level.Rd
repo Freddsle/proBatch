@@ -16,10 +16,11 @@ pb_aggregate_level(
 \arguments{
 \item{object}{ProBatchFeatures}
 
-\item{from}{assay name (e.g., "peptide::raw")}
+\item{from}{Name of a stored assay (e.g., "peptide::raw").}
 
 \item{feature_var}{name of a column in rowData(from) holding group
-labels (e.g. protein IDs)}
+labels (e.g. protein IDs). Assays stored by \code{\link[=pb_transform]{pb_transform()}} or
+\code{\link[=pb_materialize_step_result]{pb_materialize_step_result()}} keep the rowData of their source assay.}
 
 \item{fun}{summarization function (e.g., matrixStats::colMedians), or name}
 
@@ -28,10 +29,21 @@ labels (e.g. protein IDs)}
 \item{new_pipeline}{optional pipeline name (default carries over from 'from')}
 }
 \value{
-ProBatchFeatures with an additional aggregated assay appended
+ProBatchFeatures with an additional aggregated assay appended, or
+\code{object} unchanged for an exact retry.
 }
 \description{
-Aggregate features (e.g., peptide -> protein) and store as new level
+Summarizes a stored assay with \code{\link[QFeatures:aggregateFeatures]{QFeatures::aggregateFeatures()}} and links
+the new assay to its source. The summarized values are stored in the
+\code{intensity} entry that proBatch functions read; the QFeatures count of
+aggregated non-missing features per sample is kept in the \code{aggcounts}
+entry.
+}
+\details{
+The target \verb{<new_level>::<new_pipeline>} shares the result namespace of
+stored assays and operation-log targets. An exact retry with identical
+data and lineage returns \code{object} unchanged; any other collision is an
+error, so choose a different \code{new_level} or \code{new_pipeline}.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

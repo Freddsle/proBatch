@@ -23,7 +23,8 @@
   units = c("cm", "in", "mm"),
   plot_title = NULL,
   return_ggplot = FALSE,
-  ...
+  ...,
+  color_key = TRUE
 )
 
 \method{plot_hierarchical_clustering}{ProBatchFeatures}(
@@ -85,12 +86,18 @@ is save into the file. Currently only pdf and png format is supported}
 \item{plot_title}{title of the plot (e.g., processing step + representation
 level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
 
-\item{return_ggplot}{logical; when \code{TRUE}, the dendrogram is returned
-as a \code{ggplot} object. Used internally to capture plots for multi-assay
-workflows. Defaults to \code{FALSE} for the default method.}
+\item{return_ggplot}{logical; when \code{TRUE}, the dendrogram is captured
+as a \code{ggplot} object, which requires the \code{ggplotify} package; its title is
+then drawn as the ggplot title. When \code{FALSE}, the dendrogram is drawn
+with base graphics on the active device. Defaults to \code{FALSE} for the
+default method; the \code{ProBatchFeatures} method uses \code{TRUE} unless
+\code{return_ggplot = FALSE} is passed through \code{...}.}
 
 \item{...}{other parameters of \code{plotDendroAndColors} from
 \code{WGCNA} package}
+
+\item{color_key}{logical; draw a key of the color bars to the right of the
+dendrogram. Columns with more than 20 distinct values are left out.}
 
 \item{pbf_name}{Assay name(s) used when \code{data_matrix} is a
 \code{ProBatchFeatures}.}
@@ -98,18 +105,25 @@ workflows. Defaults to \code{FALSE} for the default method.}
 \item{return_gridExtra}{logical; when plotting multiple assays from a
 \code{ProBatchFeatures} object, returning \code{TRUE} provides a list with the
 arranged grob and individual plots (see \code{gridExtra::arrangeGrob}).
-Ignored by the default method.}
+Requires captured \code{ggplot} output: with base graphics and several assays,
+\code{TRUE} is an error. Ignored by the default method.}
 
 \item{plot_ncol}{optional integer controlling the number of columns when
-arranging multiple assays. Ignored by the default method.}
+arranging multiple assays. Requires captured \code{ggplot} output: with base
+graphics and several assays, a non-\code{NULL} value is an error. Ignored
+by the default method.}
 }
 \value{
-For the default method, either \code{NULL} (when relying on base
-graphics) or a \code{ggplot} object when \code{return_ggplot = TRUE}. The
-\code{ProBatchFeatures} method returns a single \code{ggplot} (for one assay) or an
-arranged grob/\code{ggplot} collection when multiple assays are plotted; if
-\code{ggplotify} is unavailable, a list of per-assay
-results is returned invisibly.
+For the default method, a \code{ggplot} object when
+\code{return_ggplot = TRUE}; otherwise the dendrogram is drawn with base
+graphics and the value of \code{\link[WGCNA:plotDendroAndColors]{WGCNA::plotDendroAndColors()}} is returned
+invisibly. The \code{ProBatchFeatures} method returns the single-assay result
+for one assay. Several captured assays are arranged and returned
+invisibly; with \code{return_gridExtra = TRUE}, an invisible list containing
+the arranged \code{grob} and named per-assay \code{plots} is returned. With base
+graphics, including when \code{ggplotify} is unavailable, each assay is drawn
+on its own page of the active device, and an invisible list of per-assay
+results is returned, named and ordered by assay.
 }
 \description{
 cluster the data matrix to visually inspect which confounder dominates

@@ -8,7 +8,8 @@ pb_subset_samples(
   object,
   sample_id_col = "FullRunName",
   subset_by = sample_id_col,
-  subset_values
+  subset_values,
+  force = FALSE
 )
 }
 \arguments{
@@ -21,6 +22,10 @@ pb_subset_samples(
 filtering. Defaults to \code{sample_id_col}.}
 
 \item{subset_values}{Values to retain from \code{subset_by}.}
+
+\item{force}{If \code{TRUE}, remove the virtual assays the subset would
+invalidate, and the assays derived from them, instead of failing; see
+\code{\link[=pb_filterNA]{pb_filterNA()}}. Default: \code{FALSE}.}
 }
 \value{
 A \code{ProBatchFeatures} object restricted to the selected samples.
@@ -29,6 +34,10 @@ A \code{ProBatchFeatures} object restricted to the selected samples.
 Resolve sample metadata from \code{colData(object)}, build a column mask, and
 delegate to the subclass-preserving \code{[} method so every
 assay is subset consistently.
+}
+\details{
+The samples kept in each changed assay are recorded in the
+operation log; see \link{ProBatchFeatures-subset}.
 }
 \examples{
 data(example_proteome_matrix, package = "proBatch")

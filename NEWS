@@ -1,3 +1,82 @@
+CHANGES IN VERSION 2.4.0
+-------------------------
+
+NEW FEATURES
+
+    o Added simple_impute_dm() and the steps imputeConstant and imputeMinimum to
+      fill NA with a constant or a fraction of the observed minimum. For log
+      data, set log_base, which must be greater than 1.
+
+    o pb_design_support() and correct_with_removeBatchEffect(details = TRUE)
+      report which contrasts the observed values of each feature can estimate.
+
+    o calculate_PVCA(), prepare_PVCA_df(), and plot_PVCA() accept
+      model = "fixed" for fixed-effects PVCA. The default is still "random".
+
+    o For package authors, pb_materialize_step_result() and pb_step_artifacts()
+      store and read results computed elsewhere, pb_step_target_name() predicts
+      assay names, and pb_match_identifiers() and pb_validate_*() check inputs.
+
+    o plot_boxplot() and plot_sample_mean() hide sample labels with
+      label_samples = FALSE, dendrograms have a key for their color bars, and
+      missing-value heatmaps accept color_scheme.
+
+SIGNIFICANT USER-VISIBLE CHANGES
+
+    o pb_transform(), pb_eval(), and pb_apply_matrix_method() now need numeric
+      matrices with unique, nonblank row and column names. Convert delayed
+      matrices first.
+
+    o Missing-value policies must be plain strings without attributes, which
+      pb_validate_missing_policy() checks. With "keep", ComBat now stops if a
+      feature has fewer than two observed values in a batch (one with
+      mean.only = TRUE).
+
+    o Virtual (unstored) assays can no longer be recomputed after their source
+      was subset or changed in place. pb_zeroIsNA(), pb_infIsNA(), in-place NA
+      filters, and pb_subset_samples() stop before such a change. Store the
+      virtual assays first, or set force = TRUE to remove them.
+
+    o Subsets are logged as subset_features and subset_samples, and custom steps
+      cannot use these names. pb_subset_samples() stops if no sample matches.
+
+    o pb_pipeline_name() covers only the steps on the assay's own level. Use
+      get_chain() or the new pb_assay_lineage() to see all steps.
+
+    o For ProBatchFeatures, plot_boxplot() and plot_sample_mean() now read the
+      first unnamed extra argument as label_samples. Pass extra ones by name.
+
+    o plot_TSNE() needs at least four samples per assay, and proBatch needs
+      ggplot2 3.5.0 or later.
+
+DEFUNCT
+
+    o These wrappers now stop with an error: center_feature_batch_medians_df(),
+      center_feature_batch_medians_dm(), center_feature_batch_means_df(),
+      center_feature_batch_means_dm(), correct_with_ComBat_df(),
+      correct_with_ComBat_dm(), correct_with_removeBatchEffect_df(),
+      correct_with_removeBatchEffect_dm(), correct_batch_effects_df(), and
+      correct_batch_effects_dm(). Use center_feature_batch(stat = "medians") or
+      stat = "means", correct_with_ComBat(), correct_with_removeBatchEffect(),
+      or correct_batch_effects(), with format = "long" for *_df() and
+      format = "wide" for *_dm().
+
+BUG FIXES
+
+    o pb_aggregate_level() stores values that other proBatch functions can read,
+      and transformed assays keep the feature annotation that it needs.
+
+    o Selecting features by name keeps the ProBatchFeatures class and its log.
+      Lineage views omit changes made to a source after the assay was derived.
+
+    o normalize_data_df() log-transforms measure_col and keeps custom feature
+      IDs. Median normalization without quality flags warns and uses all values.
+
+    o Dendrograms of several assays use separate pages and show complete titles.
+      Missing-value heatmaps draw on the active device and show the whole
+      legend. plot_peptides_of_one_protein() applies base_size.
+
+
 CHANGES IN VERSION 2.2.0
 -------------------------
 
@@ -8,18 +87,6 @@ NEW FEATURES
 
     o Added unified long/wide centering and batch correction, plus
       provider-aware registered transformations for ProBatchFeatures.
-
-    o Added materialization of externally computed structured step results and
-      stable retrieval of their opaque persisted artifacts from stored assays.
-
-    o pb_unregister_steps() now accepts optional canonical step names to remove
-      selected registrations within one provider.
-
-    o Added pb_assay_lineage() to inspect resolved operation-log rows and the
-      root of a stored or virtual assay, including in-place operations.
-
-    o Added pb_step_target_name() to calculate Core's generated target assay
-      name for one step, with an optional output level.
 
 SIGNIFICANT USER-VISIBLE CHANGES
 

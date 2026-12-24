@@ -15,7 +15,8 @@ pb_register_step(
 )
 }
 \arguments{
-\item{name}{One non-missing, non-empty canonical step name.}
+\item{name}{One non-missing, non-empty canonical step name. The names
+\code{"subset_features"} and \code{"subset_samples"} are reserved, also as aliases.}
 
 \item{fun}{Function implementing the step. It receives a numeric matrix as
 its first argument and may declare a \code{sample_annotation} argument. It must

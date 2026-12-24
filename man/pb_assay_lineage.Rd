@@ -23,10 +23,15 @@ returns itself as \code{root} and a zero-row \code{operations} with the same col
 }
 \description{
 Returns the selected assay's recorded operations in order from its lineage
-root to the assay. The traversal uses the same parent, duplicate-edge, and
-cycle rules as \code{\link[=get_chain]{get_chain()}}. In-place operations are included after their
-node's parent operation, in log order, with identical stable edges included
-only once. Ambiguous parent origins or cyclic lineage cause an error.
+root to the assay, including level-changing operations such as those of
+\code{\link[=pb_add_level]{pb_add_level()}} and \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}. The traversal uses the same
+parent, duplicate-edge, and cycle rules as \code{\link[=get_chain]{get_chain()}}. In-place
+operations are included after their node's parent operation, in log order,
+with identical stable edges included only once. An ancestor's in-place
+operation is included only if it was logged before the next assay of the
+lineage was derived from that ancestor; later ones never reached the
+selected assay's data. Subset records (\link{ProBatchFeatures-subset}) are
+omitted. Ambiguous parent origins or cyclic lineage cause an error.
 }
 \details{
 This accessor reads metadata only. It does not replay transformations,

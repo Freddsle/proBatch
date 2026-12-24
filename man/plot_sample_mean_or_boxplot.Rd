@@ -29,6 +29,7 @@
   base_size = 20,
   ylimits = NULL,
   pbf_name = NULL,
+  label_samples = TRUE,
   ...
 )
 
@@ -52,10 +53,17 @@
   ylimits = NULL,
   outliers = TRUE,
   pbf_name = NULL,
+  label_samples = TRUE,
   ...
 )
 
-\method{plot_sample_mean}{ProBatchFeatures}(x, pbf_name = NULL, plot_title = NULL, ...)
+\method{plot_sample_mean}{ProBatchFeatures}(
+  x,
+  pbf_name = NULL,
+  plot_title = NULL,
+  label_samples = TRUE,
+  ...
+)
 
 \method{plot_boxplot}{ProBatchFeatures}(
   x,
@@ -64,6 +72,7 @@
   plot_title = NULL,
   plot_ncol = NULL,
   return_gridExtra = FALSE,
+  label_samples = TRUE,
   ...
 )
 
@@ -72,8 +81,9 @@ plot_sample_mean(x, ...)
 plot_boxplot(x, ...)
 }
 \arguments{
-\item{x}{Input supplied to the generics: a matrix, long data frame, or
-`ProBatchFeatures` object.}
+\item{x}{Input supplied to the generics: a feature-by-sample matrix for
+`plot_sample_mean()`, a long data frame for `plot_boxplot()`, or a
+`ProBatchFeatures` object for either.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
@@ -135,6 +145,12 @@ level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{pbf_name}{Assay name used by `plot_sample_mean()` or one or more assay
 names used by `plot_boxplot()` when `x` is a `ProBatchFeatures` object.}
+
+\item{label_samples}{Logical; `TRUE` (the default) keeps the x-axis tick
+labels, for example one label per sample when `order_col` holds sample
+names. `FALSE` removes the x-axis tick labels and tick marks but keeps
+the axis title, which helps when many samples make the labels overlap.
+The `ProBatchFeatures` methods apply it to every selected assay.}
 
 \item{...}{Additional arguments forwarded between methods.}
 

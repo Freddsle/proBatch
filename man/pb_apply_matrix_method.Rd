@@ -35,13 +35,14 @@ also supplied when the method declares that argument or accepts \code{...}.}
 
 \item{measure_col}{Numeric measurement column for long input.}
 
-\item{missing}{Missing-value policy. \code{"error"} (the default) rejects
-missing values, \code{"keep"} passes them through, \code{"drop_features"}
-removes incomplete feature rows, and \code{"fill"} replaces missing
-values with \code{fill_value}.}
+\item{missing}{One character scalar: \code{"error"} (reject missing values),
+\code{"keep"} (retain them), \code{"drop_features"} (remove incomplete feature rows),
+or \code{"fill"} (replace them). Attributes, including names and classes,
+partial names, and legacy inputs are rejected.}
 
-\item{fill_value}{Finite numeric scalar used only with
-\code{missing = "fill"}.}
+\item{fill_value}{One finite, non-missing numeric scalar for the \code{"fill"}
+policy; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
+\code{NA}, \code{NaN}, and infinities are rejected.}
 
 \item{keep_all}{Long-output column policy. \code{"default"} preserves the
 input columns, \code{"all"} also appends non-conflicting annotation
@@ -64,6 +65,9 @@ Converts supported inputs to a numeric feature-by-sample matrix, aligns
 sample annotation by identifiers, invokes a function or registered step,
 validates its result, and reconstructs long data without
 joins or Cartesian expansion.
+Input matrices satisfy \code{pb_validate_matrix()} before missing-value
+handling and invocation. Returned matrices use the same validator before
+any long-output restoration.
 }
 \examples{
 matrix_input <- matrix(

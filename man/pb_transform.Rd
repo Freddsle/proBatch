@@ -24,7 +24,9 @@ pb_transform(
 
 \item{from}{Assay name to start the pipeline from.}
 
-\item{steps}{character vector, e.g. c("log2","medianNorm","combat")}
+\item{steps}{character vector, e.g. c("log2","medianNorm","combat").
+Use \code{\link[=pb_list_steps]{pb_list_steps()}} to list registered steps, including
+\code{"imputeConstant"} and \code{"imputeMinimum"} (see \code{\link[=simple_impute_dm]{simple_impute_dm()}}).}
 
 \item{funs}{Optional same-length vector or list of functions or registered
 canonical names or aliases (default: \code{steps}). Registered aliases are
@@ -69,7 +71,18 @@ Registered steps record their canonical name and provider package.
 When a step returns \code{\link[=pb_step_result]{pb_step_result()}} and its assay is materialized, the
 result's artifacts are available through \code{\link[=pb_step_artifacts]{pb_step_artifacts()}}. Step
 results must retain all samples in input order; an input-ordered feature
-subset is allowed.
+subset is allowed. A stored result keeps the \code{rowData} of the stored
+assay its input is read or replayed from, for the retained features.
+Before each step is invoked, its input must satisfy \code{\link[=pb_validate_matrix]{pb_validate_matrix()}},
+including matrices passed from earlier steps. Unnamed or blank identifiers
+and matrix-like inputs such as \code{DelayedMatrix} now cause an error before
+the method runs. Missing and nonfinite values remain subject to the
+method's own policies.
+
+A virtual target cannot be retried or used as \code{from} once the stored
+assay it is replayed from was changed in place or subset after the target
+was derived; derive it again under a new name, for example from an assay
+filtered with \code{inplace = FALSE}.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

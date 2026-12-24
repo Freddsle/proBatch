@@ -3,27 +3,65 @@
 \name{[,ProBatchFeatures,ANY,ANY,ANY-method}
 \alias{[,ProBatchFeatures,ANY,ANY,ANY-method}
 \alias{ProBatchFeatures-subset}
-\title{Subset \code{ProBatchFeatures} objects without dropping metadata.}
+\alias{[,ProBatchFeatures,character,ANY,ANY-method}
+\alias{subsetByFeature,ProBatchFeatures,character-method}
+\alias{subsetByColData,ProBatchFeatures,ANY-method}
+\alias{subsetByColData,ProBatchFeatures,character-method}
+\alias{subsetByColumn,ProBatchFeatures,ANY-method}
+\alias{subsetByRow,ProBatchFeatures,ANY-method}
+\alias{subsetByRow,ProBatchFeatures,list-method}
+\alias{subsetByRow,ProBatchFeatures,List-method}
+\title{Subset \code{ProBatchFeatures} objects and record the change}
 \usage{
 \S4method{[}{ProBatchFeatures,ANY,ANY,ANY}(x, i, j, k, ..., drop = TRUE)
+
+\S4method{[}{ProBatchFeatures,character,ANY,ANY}(x, i, j, k, ..., drop = TRUE)
+
+\S4method{subsetByFeature}{ProBatchFeatures,character}(x, y, ...)
+
+\S4method{subsetByColData}{ProBatchFeatures,ANY}(x, y)
+
+\S4method{subsetByColData}{ProBatchFeatures,character}(x, y)
+
+\S4method{subsetByColumn}{ProBatchFeatures,ANY}(x, y)
+
+\S4method{subsetByRow}{ProBatchFeatures,ANY}(x, y, ...)
+
+\S4method{subsetByRow}{ProBatchFeatures,list}(x, y, ...)
+
+\S4method{subsetByRow}{ProBatchFeatures,List}(x, y, ...)
 }
 \arguments{
 \item{x}{A \code{ProBatchFeatures} object.}
 
-\item{i}{Row indices passed to the underlying \code{QFeatures} subset.}
+\item{i}{Feature indices or names passed to the underlying \code{QFeatures}
+subset.}
 
-\item{j}{Column indices passed to the underlying \code{QFeatures} subset.}
+\item{j}{Sample indices passed to the underlying \code{QFeatures} subset.}
 
 \item{k}{Assay indices passed to the underlying \code{QFeatures} subset.}
 
 \item{...}{Additional arguments forwarded to the next method.}
 
 \item{drop}{Logical flag controlling dimension dropping; defaults to \code{TRUE}.}
+
+\item{y}{Feature or sample selection passed to the inherited method.}
 }
 \value{
 A \code{ProBatchFeatures} object containing the requested subset.
 }
 \description{
-Ensures the \code{[} method returns a \code{ProBatchFeatures} instance so the
-subclass-specific slots remain available after subsetting.
+Subsetting keeps the \code{ProBatchFeatures} class, operation log, and chain,
+also with feature names, \code{\link[QFeatures:subsetByFeature]{QFeatures::subsetByFeature()}}, and the
+MultiAssayExperiment \code{subsetByColData()}, \code{subsetByColumn()}, and
+\code{subsetByRow()}.
+}
+\details{
+Each change to the features or samples of a stored assay is logged as a
+\code{"subset_features"} or \code{"subset_samples"} record with the kept identifiers
+in \code{params$retained}; selecting assays with \code{k} is not logged. These
+records are omitted by \code{\link[=get_chain]{get_chain()}}, \code{\link[=pb_pipeline_name]{pb_pipeline_name()}}, and
+\code{\link[=pb_assay_lineage]{pb_assay_lineage()}}. Virtual (unstored) assays derived before a subset can
+no longer be replayed, so subset before transforming or store them first;
+\code{\link[=pb_subset_samples]{pb_subset_samples()}} checks for them.
 }

@@ -15,6 +15,9 @@
   pca_threshold = 0.6,
   variance_threshold = 0.01,
   fill_the_missing = -1,
+  model = c("random", "fixed"),
+  interactions = FALSE,
+  term_order = NULL,
   ...
 )
 
@@ -48,7 +51,8 @@ corresponds to the row names.}
 where the filenames (colnames of the \code{data_matrix} are found).}
 
 \item{factors_for_PVCA}{vector of factors from \code{sample_annotation}, that
-are used in PVCA analysis}
+are used in PVCA analysis. Columns with fewer than two observed non-missing
+levels are omitted.}
 
 \item{pca_threshold}{the percentile value of the minimum amount of the
 variabilities that the selected principal components need to explain}
@@ -59,6 +63,23 @@ needs to explain (the rest will be lumped together)}
 \item{fill_the_missing}{numeric value determining how  missing values
 should be substituted. If \code{NULL}, features with
 missing values are excluded.}
+
+\item{model}{\code{"random"} (default) delegates to \code{pvca::pvcaBatchAssess()},
+preserving its preprocessing and random main effects and all pairwise
+interactions. \code{"fixed"} fits categorical fixed effects to retained
+components, with additive main effects by default.}
+
+\item{interactions}{For \code{model = "fixed"}, one logical value; \code{TRUE} adds
+all pairwise interactions after the main effects. Defaults to \code{FALSE}.
+This argument does not control the random backend's interactions;
+requesting \code{TRUE} with \code{model = "random"} is an error.}
+
+\item{term_order}{For \code{model = "fixed"}, an optional permutation of the
+retained factor names specifying sequential (Type I) sums-of-squares
+order. \code{NULL} uses \code{factors_for_PVCA} order. In unbalanced or confounded
+designs, earlier terms receive shared variation; balanced crossed designs
+give order-independent main-effect shares. Pairwise terms, when requested,
+follow main effects in formula order. Not supported for the random model.}
 
 \item{...}{For \code{ProBatchFeatures} input, additional per-assay arguments
 forwarded to \code{calculate_PVCA.default()}. Unmatched arguments captured by
@@ -75,6 +96,21 @@ frame and multiple assays return a named list of data frames.
 \description{
 Calculate variance distribution by variable
 }
+\details{
+The fixed model uses the supplied measurement scale without additional
+normalization: it centers each feature, decomposes the sample correlation
+matrix, and retains leading components reaching \code{pca_threshold} in \verb{(0, 1]},
+with at least three components when that many have positive eigenvalues.
+All declared annotations are treated as categorical. Each component's term
+and residual sums of squares are divided by their total and averaged using
+the retained eigenvalues as weights, so the returned shares sum to one.
+Fully aliased terms have zero incremental share in the declared order.
+Missing annotations in retained factors, nonfinite measurements after missing-value
+handling, undefined sample correlations, or retained components without
+sample variation cause an error. At least two features and two samples are
+required. Fixed and random shares are different estimands; versions of
+\code{pvca} may also preprocess input differently.
+}
 \examples{
 data(
     list = c("example_proteome_matrix", "example_sample_annotation"),
@@ -86,5 +122,9 @@ pvca_df <- calculate_PVCA(matrix_test, example_sample_annotation,
         "MS_batch", "digestion_batch", "Diet", "Sex", "Strain"
     ),
     pca_threshold = .6, variance_threshold = .01, fill_the_missing = -1
+)
+fixed_pvca <- calculate_PVCA(matrix_test, example_sample_annotation,
+    factors_for_PVCA = c("MS_batch", "Diet"), model = "fixed",
+    term_order = c("MS_batch", "Diet"), variance_threshold = 0
 )
 }

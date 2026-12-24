@@ -26,7 +26,9 @@ name and registry owner are recorded separately.}
 
 \item{result}{A \code{\link[=pb_step_result]{pb_step_result()}} containing a numeric feature-by-sample
 matrix and a list of artifacts. It must retain every source sample in
-source order and may retain an input-ordered feature subset.}
+source order and may retain an input-ordered feature subset. The matrix
+must satisfy \code{\link[=pb_validate_matrix]{pb_validate_matrix()}}; \code{NA} and nonfinite values are allowed
+without filling, dropping, or otherwise repairing the supplied data.}
 
 \item{params}{A list recorded exactly as supplied in the operation log.}
 
@@ -56,9 +58,15 @@ Artifact values are treated as opaque provider-neutral data.
 
 The result is always materialized. A matching one-step virtual target may
 become stored without replaying \code{step}; a virtual target with additional
-in-place operations is rejected. A stored retry is idempotent only when its
-source, target, matrix, requested and canonical identities, registry owner,
-parameters, and artifacts are all identical. Any difference is a conflict.
+in-place operations is rejected, as is one whose stored source was changed
+in place or subset after the target was derived. A stored retry is
+idempotent only
+when its source, target, matrix, requested and canonical identities,
+registry owner, parameters, and artifacts are all identical. Any difference
+is a conflict.
+
+The stored assay keeps the \code{rowData} of the stored assay that \code{from} is
+read or replayed from, for the retained features.
 }
 \examples{
 local({

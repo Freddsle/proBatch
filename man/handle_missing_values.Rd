@@ -17,13 +17,14 @@ handle_missing_values(
 \item{warning_message}{Error message used when missing values are present
 under the default \code{"error"} policy.}
 
-\item{fill_the_missing}{One of \code{"error"}, \code{"keep"},
-\code{"drop_features"}, or \code{"fill"}. For one release, \code{FALSE}, a
+\item{fill_the_missing}{Canonical policy from
+\code{pb_validate_missing_policy()}. For one release, \code{FALSE}, a
 numeric scalar, and \code{"remove"}, \code{"rm"}, or \code{"REMOVE"} are
 translated with a deprecation warning. Explicit \code{NULL} is an error.}
 
-\item{fill_value}{Finite numeric scalar used only with
-\code{fill_the_missing = "fill"}.}
+\item{fill_value}{One finite, non-missing numeric scalar for the \code{"fill"}
+policy; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
+\code{NA}, \code{NaN}, and infinities are rejected.}
 }
 \value{
 A numeric matrix with the requested missing-value policy applied.
