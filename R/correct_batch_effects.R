@@ -17,11 +17,8 @@
 #'   \item \strong{Discrete batch correction with ComBat}:
 #'     \code{\link{correct_with_ComBat}()} adjusts for discrete batch effects
 #'     using parametric or non-parametric empirical Bayes (Johnson et al.,
-#'     2007). \strong{Missing data:} ComBat requires an \emph{NA-free} matrix.
-#'     If your data contain missing values, use
-#'     \code{fill_the_missing = "drop_features"} to drop NA-containing features
-#'     or \code{fill_the_missing = "fill"} with an explicit \code{fill_value}
-#'     to impute before calling ComBat.
+#'     2007). \code{fill_the_missing = "keep"} preserves input NA; see
+#'     \code{\link{correct_with_ComBat}()} for support limits.
 #'
 #'   \item \strong{Linear batch correction with limma}:
 #'     \code{\link{correct_with_removeBatchEffect}()} removes linear batch
@@ -58,10 +55,10 @@
 #'   \code{"ComBat"}, or \code{"removeBatchEffect"}.
 #' @param fill_the_missing Missing-value policy applied \emph{before} discrete
 #'   correction: \code{"error"} (default), \code{"keep"},
-#'   \code{"drop_features"}, or \code{"fill"}. With \code{"keep"}, missing
-#'   values are passed through; ComBat still requires an NA-free matrix, while
-#'   removeBatchEffect can model expression values containing NA. For one
-#'   release, \code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
+#'   \code{"drop_features"}, or \code{"fill"}. \code{"keep"} passes NA to the
+#'   engine; see
+#'   \code{\link{correct_with_ComBat}()} for ComBat limits. For one release,
+#'   \code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
 #'   or \code{"REMOVE"} are translated with a deprecation warning. Explicit
 #'   \code{NULL} is an error.
 #' @param fill_value Finite numeric scalar used only with
@@ -677,7 +674,14 @@ adjust_batch_trend_df <- function(
 #'   (biological or nuisance covariates).
 #' @param fill_the_missing Missing-value policy prior to ComBat:
 #'   \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
-#'   \code{"fill"}. ComBat still requires the resulting matrix to be NA-free.
+#'   \code{"fill"}. \code{"keep"} passes NA to \code{sva::ComBat()}.
+#'   Fitted features need at least two observations per batch, or one in
+#'   mean-only mode (\code{mean.only = TRUE}, automatic for single-sample batches).
+#'   Rows sva excludes for zero within-batch variance remain unchanged and
+#'   bypass this check; they are not batch-corrected.
+#' @note Counts do not establish model rank or positive residual variance.
+#'   Sparse fits may fail or return nonfinite values; the alternative
+#'   policies are \code{"drop_features"} and \code{"fill"}.
 #' @param keep_all For long format, columns to retain (see
 #'   \code{subset_keep_cols()}).
 #' @param no_fit_imputed If \code{TRUE} and \code{qual_col}
@@ -685,7 +689,9 @@ adjust_batch_trend_df <- function(
 #'   values still corrected).
 #' @param fill_value Finite numeric scalar used only with
 #'   \code{fill_the_missing = "fill"}.
-#' @param ... Further arguments passed to \code{sva::ComBat()}.
+#' @param ... Further arguments passed to \code{sva::ComBat()}, for example
+#'   \code{ref.batch} for reference-batch correction, which returns that batch
+#'   unchanged.
 #'
 #' @return Matrix if \code{format="wide"}, data.frame if \code{format="long"}.
 #' @examples
@@ -765,7 +771,7 @@ correct_with_ComBat <- function(
         batch_col = batch_col,
         fill_the_missing = fill_the_missing,
         fill_value = fill_value,
-        warning_message = "ComBat cannot operate with missing values in the matrix",
+        warning_message = .combat_missing_message,
         qual_col = qual_for_matrix,
         qual_value = qual_val_for_matrix,
         error_message = "format='long' requires a data.frame."
@@ -1452,6 +1458,54 @@ correct_batch_effects <- function(
     df_long
 }
 
+.combat_missing_message <- paste0(
+    "ComBat received missing values under fill_the_missing = \"error\"; ",
+    "use \"keep\" to pass NA to sva::ComBat(), or choose ",
+    "\"drop_features\"/\"fill\"."
+)
+
+# Check only fitted rows; sva leaves zero-variance rows unchanged.
+.check_combat_observed_support <- function(data_matrix, batches, mean_only) {
+    minimum <- if (any(tabulate(batches) == 1L) || mean_only == TRUE) {
+        1L
+    } else {
+        2L
+    }
+    observed <- t(rowsum(1 * t(!is.na(data_matrix)), batches))
+    unchanged <- rep(FALSE, nrow(data_matrix))
+    for (samples in split(seq_along(batches), batches)) {
+        if (length(samples) > 1L) {
+            # Match sva exactly: no NA removal or near-zero tolerance.
+            unchanged <- unchanged | apply(
+                data_matrix[, samples, drop = FALSE],
+                1L,
+                function(values) isTRUE(stats::var(values) == 0)
+            )
+        }
+    }
+    deficient <- which(!unchanged & rowSums(observed < minimum) > 0L)
+    if (!length(deficient)) {
+        return(invisible(NULL))
+    }
+    labels <- rownames(data_matrix)
+    if (is.null(labels)) {
+        labels <- as.character(seq_len(nrow(data_matrix)))
+    }
+    shown <- labels[deficient][seq_len(min(5L, length(deficient)))]
+    stop(sprintf(
+        paste0(
+            "ComBat under fill_the_missing = \"keep\" needs at least %d ",
+            "observed value(s) per feature in every batch; %d feature(s) ",
+            "fall short: %s%s. Alternative policies: \"drop_features\", ",
+            "\"fill\"."
+        ),
+        minimum,
+        length(deficient),
+        paste(shown, collapse = ", "),
+        if (length(deficient) > length(shown)) ", ..." else ""
+    ), call. = FALSE)
+}
+
 # Core ComBat matrix call with optional covariates (mod)
 run_ComBat_core <- function(
     sample_annotation,
@@ -1473,6 +1527,26 @@ run_ComBat_core <- function(
     # ONE batch factor only (ComBat constraint). Remove empty levels before
     # constructing the engine model to avoid rank-deficient designs.
     batches <- droplevels(factor(sample_annotation[[batch_col]]))
+    if (anyNA(data_matrix)) {
+        # Resolve forwarded arguments with sva's native matching rules.
+        combat_args <- match.call(
+            definition = sva::ComBat,
+            call = as.call(c(
+                list(quote(ComBat), dat = NULL, batch = NULL,
+                    mod = NULL, par.prior = NULL),
+                list(...)
+            ))
+        )
+        .check_combat_observed_support(
+            data_matrix,
+            batches,
+            mean_only = if ("mean.only" %in% names(combat_args)) {
+                combat_args[["mean.only"]]
+            } else {
+                FALSE
+            }
+        )
+    }
 
     if (!is.null(covariates_cols) && length(covariates_cols)) {
         missing_cov <- setdiff(covariates_cols, names(sample_annotation))
@@ -1579,7 +1653,7 @@ run_ComBat_core <- function(
         sample_id_col = sample_id_col,
         fill_the_missing = fill_the_missing,
         fill_value = fill_value,
-        missing_warning = "ComBat cannot operate with missing values in the matrix",
+        missing_warning = .combat_missing_message,
         method_fun = function(data_matrix, sample_annotation) {
             do.call(
                 run_ComBat_core,

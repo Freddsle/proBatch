@@ -572,12 +572,10 @@ pbf <- pb_transform(
     ))
 )
 ```
-The `ComBat` method from the **sva** package cannot be applied to data
-containing missing values. We therefore requested
-`fill_the_missing = "drop_features"` explicitly. To replace missing
-values with a constant instead, use `fill_the_missing = "fill"` together
-with a finite numeric `fill_value`; omitting a policy retains the safer
-`"error"` default.
+These examples explicitly drop incomplete features. `fill_the_missing = "keep"`
+retains NA subject to the fitting limits in `correct_with_ComBat()`.
+Use `"fill"` with a finite numeric `fill_value` to replace NA; the default
+`"error"` rejects them.
 
 ```{r inspect_pbf_after_combat}
 print(pbf)

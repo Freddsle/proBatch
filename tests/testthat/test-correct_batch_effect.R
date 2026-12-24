@@ -751,7 +751,8 @@ test_that("ComBat applies canonical fill policy before engine dispatch", {
             annotation,
             format = "wide"
         ),
-        "ComBat cannot operate with missing values"
+        "ComBat received missing values under fill_the_missing = \"error\"",
+        fixed = TRUE
     )
 
     filled <- expect_silent(correct_with_ComBat(
@@ -766,6 +767,200 @@ test_that("ComBat applies canonical fill policy before engine dispatch", {
     expect_identical(unname(filled[1, 2]), 0)
     expect_length(engine_calls, 1L)
     expect_false("fill_value" %in% names(engine_calls[[1L]]))
+})
+
+test_that("ComBat keep passes NA to sva after a per-batch support check", {
+    engine_calls <- list()
+    testthat::local_mocked_bindings(
+        ComBat = function(dat, batch, mod, ...) {
+            engine_calls[[length(engine_calls) + 1L]] <<- c(
+                list(dat = dat),
+                list(...)
+            )
+            dat
+        },
+        .package = "proBatch"
+    )
+
+    data_matrix <- matrix(
+        as.numeric(seq_len(24)),
+        nrow = 4,
+        dimnames = list(paste0("f", seq_len(4)), paste0("s", seq_len(6)))
+    )
+    data_matrix["f1", "s1"] <- NA_real_
+    annotation <- data.frame(
+        FullRunName = colnames(data_matrix),
+        MS_batch = rep(c("b1", "b2"), each = 3),
+        row.names = colnames(data_matrix),
+        stringsAsFactors = FALSE
+    )
+
+    kept <- expect_silent(correct_with_ComBat(
+        data_matrix,
+        annotation,
+        format = "wide",
+        fill_the_missing = "keep"
+    ))
+    expect_identical(kept, data_matrix)
+    expect_identical(engine_calls[[1L]]$dat, data_matrix)
+
+    sparse <- data_matrix
+    sparse["f2", c("s4", "s5")] <- NA_real_
+    sparse["f3", c("s1", "s2", "s3")] <- NA_real_
+    expect_error(
+        correct_with_ComBat(
+            sparse,
+            annotation,
+            format = "wide",
+            fill_the_missing = "keep"
+        ),
+        paste0(
+            "2 feature(s) fall short: f2, f3. ",
+            "Alternative policies: \"drop_features\", \"fill\"."
+        ),
+        fixed = TRUE
+    )
+    expect_error(
+        correct_with_ComBat(
+            sparse,
+            annotation,
+            format = "wide",
+            fill_the_missing = "keep",
+            mean.only = TRUE
+        ),
+        paste0(
+            "needs at least 1 observed value(s) per feature in every batch; ",
+            "1 feature(s) fall short: f3"
+        ),
+        fixed = TRUE
+    )
+    sparse["f3", "s2"] <- 10
+    expect_silent(correct_with_ComBat(
+        sparse,
+        annotation,
+        format = "wide",
+        fill_the_missing = "keep",
+        mean.only = TRUE
+    ))
+    expect_length(engine_calls, 2L)
+    expect_true(engine_calls[[2L]]$mean.only)
+})
+
+test_that("ComBat keep matches native correction with missing observations", {
+    withr::local_seed(12)
+    data_matrix <- matrix(rnorm(120), 20,
+        dimnames = list(paste0("f", 1:20), paste0("s", 1:6)))
+    data_matrix[1, ] <- c(1, 2, NA, 3, 4, 5)
+    annotation <- data.frame(
+        FullRunName = colnames(data_matrix),
+        MS_batch = rep(c("b1", "b2"), each = 3)
+    )
+
+    for (mode in c("parametric", "nonparametric", "singleton")) {
+        samples <- annotation
+        if (mode == "singleton") {
+            samples$MS_batch <- c("b1", rep("b2", 5))
+        }
+        parametric <- mode != "nonparametric"
+        expected <- suppressMessages(sva::ComBat(
+            data_matrix, batch = samples$MS_batch, par.prior = parametric
+        ))
+        actual <- suppressMessages(correct_with_ComBat(
+            data_matrix, samples, format = "wide",
+            fill_the_missing = "keep", par.prior = parametric
+        ))
+        expect_equal(actual, expected, info = mode)
+        expect_identical(dimnames(actual), dimnames(data_matrix))
+        expect_identical(is.na(actual), is.na(data_matrix))
+        expect_true(all(is.finite(actual[!is.na(data_matrix)])))
+    }
+
+    long <- data.frame(
+        Feature = rep(rownames(data_matrix), ncol(data_matrix)),
+        FullRunName = rep(colnames(data_matrix), each = nrow(data_matrix)),
+        Intensity = as.vector(data_matrix)
+    )
+    expected <- suppressMessages(sva::ComBat(
+        data_matrix, batch = annotation$MS_batch
+    ))
+    corrected <- suppressMessages(correct_with_ComBat(
+        long, annotation, format = "long", feature_id_col = "Feature",
+        fill_the_missing = "keep", no_fit_imputed = FALSE
+    ))
+    cells <- cbind(match(corrected$Feature, rownames(data_matrix)),
+        match(corrected$FullRunName, colnames(data_matrix)))
+    expect_equal(corrected$Intensity, unname(expected[cells]))
+    expect_identical(is.na(corrected$Intensity), is.na(data_matrix[cells]))
+    expect_equal(corrected$preBatchCorr_Intensity, unname(data_matrix[cells]))
+})
+
+test_that("ComBat support uses native mean-only argument matching", {
+    withr::local_seed(12)
+    data_matrix <- matrix(rnorm(120), 20,
+        dimnames = list(paste0("f", 1:20), paste0("s", 1:6)))
+    data_matrix[1, ] <- c(1, NA, NA, 2, 3, 4)
+    annotation <- data.frame(
+        FullRunName = colnames(data_matrix),
+        MS_batch = rep(c("b1", "b2"), each = 3)
+    )
+
+    for (mode in list(list(mean.only = TRUE), list(mean.on = TRUE),
+            list(mean.only = 1))) {
+        expected <- suppressMessages(do.call(sva::ComBat,
+            c(list(dat = data_matrix, batch = annotation$MS_batch), mode)))
+        actual <- suppressMessages(do.call(correct_with_ComBat,
+            c(list(x = data_matrix, sample_annotation = annotation,
+                format = "wide", fill_the_missing = "keep"), mode)))
+        expect_equal(actual, expected)
+        expect_identical(dimnames(actual), dimnames(data_matrix))
+        expect_identical(is.na(actual), is.na(data_matrix))
+        expect_true(all(is.finite(actual[!is.na(data_matrix)])))
+    }
+})
+
+test_that("ComBat preserves native zero-variance passthrough rows", {
+    withr::local_seed(12)
+    data_matrix <- matrix(rnorm(120), 20,
+        dimnames = list(paste0("f", 1:20), paste0("s", 1:6)))
+    data_matrix[1, ] <- c(1, NA, NA, 2, 2, 2)
+    data_matrix[2, ] <- c(NA, NA, NA, 3, 3, 3)
+    annotation <- data.frame(
+        FullRunName = colnames(data_matrix),
+        MS_batch = rep(c("b1", "b2"), each = 3)
+    )
+
+    for (reference in list(NULL, "b2")) {
+        capture.output(expected <- suppressMessages(sva::ComBat(
+            data_matrix, batch = annotation$MS_batch, ref.batch = reference
+        )))
+        capture.output(actual <- suppressMessages(correct_with_ComBat(
+            data_matrix, annotation, format = "wide",
+            fill_the_missing = "keep", ref.batch = reference
+        )))
+        expect_equal(actual, expected)
+        expect_identical(actual[1:2, ], data_matrix[1:2, ])
+        expect_identical(dimnames(actual), dimnames(data_matrix))
+        expect_identical(is.na(actual), is.na(data_matrix))
+        expect_true(all(is.finite(actual[!is.na(data_matrix)])))
+    }
+})
+
+test_that("ComBat exemptions require exact variance without NA removal", {
+    data_matrix <- matrix(as.numeric(seq_len(18)), 3,
+        dimnames = list(paste0("f", 1:3), paste0("s", 1:6)))
+    annotation <- data.frame(
+        FullRunName = colnames(data_matrix),
+        MS_batch = rep(c("b1", "b2"), each = 3)
+    )
+
+    for (row in list(c(1, NA, NA, 2, 2, NA),
+            c(1, NA, NA, 2, 2 + 1e-8, 2 + 2e-8))) {
+        data_matrix[1, ] <- row
+        expect_error(correct_with_ComBat(
+            data_matrix, annotation, format = "wide",
+            fill_the_missing = "keep"
+        ), "1 feature(s) fall short: f1", fixed = TRUE)
+    }
 })
 
 # test_that("center_feature_batch_means_df", {

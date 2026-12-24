@@ -855,10 +855,10 @@ missing-value options are `"error"` (the default), `"keep"`,
 `"drop_features"`, and `"fill"`.
 Use `"keep"` only with a method that supports missing values, use
 `"drop_features"` to remove incomplete feature rows, or pair `"fill"`
-with an explicit numeric `fill_value`. ComBat requires an NA-free
-matrix, so its examples below use `"drop_features"`. The limma method
-can retain missing intensity values with `"keep"`, but the batch and
-covariate columns in the sample annotation must be complete.
+with an explicit numeric `fill_value`. ComBat and limma can retain missing
+intensities with `"keep"` when their fitting requirements are met. Batch and
+covariate annotations must be complete. The ComBat examples below use
+`"drop_features"`.
 
 ### Continuous drift correction
 
@@ -964,11 +964,15 @@ plot_single_feature(
 
 #### ComBat
 
-ComBat is well-suited for batches with distinct distributions, but it
-requires an NA-free matrix. ComBat uses a parametric or non-parametric
-empirical Bayes framework for adjusting data for batch effects [11].
-`correct_with_ComBat()` can include covariates and accepts long or wide
-data through its `format` argument.
+ComBat adjusts batch effects using parametric or non-parametric empirical
+Bayes [11]. `correct_with_ComBat()` accepts covariates and long or wide data.
+
+With `fill_the_missing = "keep"`, NA pass to sva. Fitted features need at least
+two observations per batch, or one in mean-only mode (`mean.only = TRUE`,
+also enabled by single-sample batches). Rows sva excludes for zero within-batch
+variance remain unchanged and uncorrected. Counts do not establish model rank
+or positive residual variance; sparse fits may fail or return nonfinite values.
+The check neither imputes values nor changes correction settings.
 
 ```{r comBat, fig.show='hold'}
 comBat_df <- correct_with_ComBat(
@@ -1004,11 +1008,10 @@ between batches similar to one another.
 
 #### limma `removeBatchEffect()` (`limmaRBE`)
 
-Like ComBat, this method corrects discrete batch differences. Unlike
-ComBat, it can retain missing intensity values. Use
-`fill_the_missing = "keep"`; the batch and any selected covariate columns
-in the sample annotation must still be complete. For data frames or
-matrices, call the method with `correct_with_removeBatchEffect()`:
+limma corrects discrete batch differences and can retain missing intensities
+with `fill_the_missing = "keep"`. Batch and selected covariate annotations
+must be complete. Use `correct_with_removeBatchEffect()` for data frames
+or matrices:
 
 ```{r limma_rbe}
 limma_rbe_df <- correct_with_removeBatchEffect(
