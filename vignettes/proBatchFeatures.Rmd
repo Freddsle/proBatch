@@ -1,15 +1,15 @@
 ---
 title: "ProBatchFeatures"
-author: |
-  | Yuliya Burankova
-  | Institute for Computational Systems Biology, University of Hamburg, Germany
+author:
+- name: Yuliya Burankova
+  affiliation: Institute for Computational Systems Biology, University of Hamburg, Germany
 date: "`r Sys.Date()`"
 output:
   BiocStyle::html_document:
     toc: true
     toc_depth: 2
     number_sections: true
-  pdf_document:
+  BiocStyle::pdf_document:
     toc: true
     toc_depth: 2
     number_sections: true
@@ -22,7 +22,7 @@ vignette: >
   %\usepackage[utf8]{inputenc}
   %\VignetteEngine{knitr::rmarkdown}
 abstract: |
-  This vignette demonstrates how to perform and evaluate data preprocessing and batch-effect correction workflows using `ProBatchFeatures`, a `QFeatures`-based extension of `proBatch`.
+  This vignette demonstrates how to perform and evaluate data preprocessing and batch effect correction workflows using `ProBatchFeatures`, a `QFeatures`-based extension of `proBatch`.
 editor_options:
   markdown:
     wrap: 72
@@ -56,13 +56,20 @@ This vignette demonstrates how to:
     matrix-formatted quantification data.
 
 2. Apply and record standard preprocessing steps (filtering features with too
-    many missing values, log-transformation, normalization, and batch-effect
+    many missing values, log-transformation, normalization, and batch effect
     correction) in a chained workflow.
 
-3. Perform diagnostic checks, including PCA, t-SNE, and UMAP.
+3. Perform diagnostic checks, including PCA, t-SNE, UMAP, hierarchical
+    clustering, and PVCA.
 
 4. Retrieve processed assay data and the corresponding preprocessing pipeline
     for benchmarking or reuse.
+
+5. Extend pipelines with custom steps and with results computed outside the
+    object.
+
+The example builds a peptide and a protein level, inspects both in Steps 1
+and 2, and follows the protein level from Step 3 on.
 
 
 # Setup
@@ -70,7 +77,8 @@ This vignette demonstrates how to:
 
 ## Installation
 
-To install the latest version of `proBatch` package, use `BiocManager` package:
+To install the latest version of the `proBatch` package, use the `BiocManager`
+package:
 
 ```{r install_proBatch, fig.show='hold', eval = FALSE}
 if (!requireNamespace("BiocManager", quietly = TRUE)) {
@@ -81,7 +89,7 @@ BiocManager::install("proBatch")
 
 ## Loading required packages
 
-This vignette uses `dplyr`, `tibble`, and `ggplot2` (alongside `proBatch`) for
+This vignette uses `dplyr`, `tibble`, and `gridExtra` (alongside `proBatch`) for
 data manipulation and visualization.
 
 ```{r load_packages, message=FALSE}
@@ -89,8 +97,8 @@ library(proBatch)
 
 library(dplyr)
 library(tibble)
-library(ggplot2)
 library(QFeatures)
+library(gridExtra)
 ```
 
 
@@ -103,7 +111,7 @@ As an example, we will use the *E. coli* dataset described in the FedProt paper
 data("example_ecoli_data", package = "proBatch")
 ```
 
-The dataset consists of data from five centers that were  measured
+The dataset consists of data from five centers that were measured
 and analyzed independently.
 For simplicity, data from all centers have been merged into a single dataset,
 and a subset containing 400 protein groups and their corresponding peptides
@@ -115,24 +123,33 @@ all_metadata <- example_ecoli_data$all_metadata
 all_precursors <- example_ecoli_data$all_precursors
 all_protein_groups <- example_ecoli_data$all_protein_groups
 all_precursor_pg_match <- example_ecoli_data$all_precursor_pg_match
-
-# Keeping only essential
-rm(example_ecoli_data)
 ```
+
+Here, `all_precursors` and `all_protein_groups` hold the precursor and the MaxLFQ
+protein group abundance values reported by DIA-NN. `all_metadata` assigns each run
+to its center (`Lab`) and to its growth medium (`Condition`), glucose (`Glu`)
+or pyruvate (`Pyr`):
+
+```{r design_table}
+with(all_metadata, table(Lab, Condition))
+```
+
+Every lab measured both conditions in nearly equal numbers of runs, meaning that the
+lab and condition are not confounded.
 
 # Constructing a `ProBatchFeatures` object
 
 The dataset contains two hierarchical levels. While additional levels can be
 added in a manner similar to `QFeatures`, this example focuses on the peptide
-and protein group levels.
-The `all_precursor_pg_match` dataframe stores the mapping between these levels.
-We begin by using the  `ProBatchFeatures()` constructor to create an object
+(here, precursor matrix) and protein group levels.
+The `all_precursor_pg_match` data frame stores the mapping between these levels.
+We begin by using the `ProBatchFeatures()` constructor to create an object
 representing the peptide-level data:
 
 ```{r build-pbf-from-matrix}
 # Building from a (features x samples) matrix
 pbf <- ProBatchFeatures(
-    data_matrix = all_precursors, # matrix of peptide intensities (features x samples)
+    data_matrix = all_precursors, # precursor intensities (features x samples)
     sample_annotation = all_metadata, # data.frame of sample metadata
     sample_id_col = "Run", # column in metadata that matches sample IDs
     level = "peptide" # label this assay level as "peptide"
@@ -141,9 +158,12 @@ pbf <- ProBatchFeatures(
 pbf # show basic info about the ProBatchFeatures object
 ```
 
-Assay names follow the convention "<level>::<pipeline>", for
-example, "peptide::raw", or
-"protein::median_on_log".
+Assay names follow the convention `<level>::<pipeline>`, for example
+`peptide::raw` or, after the steps below,
+`protein::medianNorm_on_log2_on_raw`.
+
+To build the object from data in the long format, as in the main proBatch
+vignette, use `ProBatchFeatures_from_long()`.
 
 Next, we add the protein-level data as a second assay in the same
 `ProBatchFeatures` instance.
@@ -170,40 +190,38 @@ pbf <- pb_add_level(
 pbf
 ```
 
-If a precursor (peptide) maps to multiple protein groups, `map_strategy`
+`pb_add_level()` links the two levels through the row annotation column
+`ProteinID`. If a precursor maps to multiple protein groups, `map_strategy`
 specifies how to resolve multimappers. Available options are `"first"`,
-`"longest"`, and `"as_is"`. The first two strategies select a single
-ProteinID per peptide: `"first"` takes the first match in the mapping
-data frame, while `"longest"` prefers the match with the most
-semicolon-separated identifiers, then the longest string, then the first
-occurrence.
-`"as_is"` requires a one-to-one mapping between identifiers.
+`"longest"`, and `"as_is"`. The first two strategies select a single protein
+group per precursor: `"first"` takes the first match in the mapping data
+frame, while `"longest"` prefers the match with the most semicolon-separated
+identifiers, then the longest string, then the first occurrence.
+`"as_is"` requires each precursor to map to exactly one protein group, as in
+this dataset.
 
+A `ProBatchFeatures` object is also a valid `QFeatures` object, so `QFeatures`
+functions such as `assayLink()` and `[[` work on it:
 
 ```{r check_pbf}
-# Check
 validObject(pbf) # should be TRUE
 assayLink(pbf, "protein::raw") # verify link summary
-
-# Remove unused variables to clean up the workspace
-rm(all_metadata, all_precursor_pg_match, all_precursors, all_protein_groups)
+pbf[["protein::raw"]] # one assay as a SummarizedExperiment
 ```
 
 # Processing pipeline with diagnostics
 
 With the data now loaded into a `ProBatchFeatures` object with peptide- and
-protein-level assays, we can demonstrate an example of typical preprocessing
+protein-level assays, we can demonstrate an example of a typical preprocessing
 workflow. This pipeline includes filtering low-quality features, applying a
-log2-transformation,  median normalization, and batch effect correction.
+log2-transformation, median normalization, and batch effect correction.
 
 
 ## Step 1 - filtering features with too many missing values
 
 Features detected in only a small subset of samples are unreliable and may
 obscure systematic effects in subsequent analyses. To examine the proportion of
-missing values across datasets, `pb_nNA()` function is used:
-
-Function `pb_nNA()` summarizes missingness per assay:
+missing values across datasets, the `pb_nNA()` function is used:
 
 ```{r nNA_calc}
 # pb_nNA returns a DataFrame with counts of NAs per feature/sample
@@ -211,22 +229,15 @@ na_counts <- pb_nNA(pbf)
 
 # na_counts contains info about total number of NAs and % in the data:
 na_counts[["nNA"]] %>% as_tibble()
-```
-Here nNA is a number of missing values in the assay and pNA is its
-proportion. It is possible to inspect the per-feature and per-sample
-breakdown for each assay:
 
-```{r nNA_individual}
-# check NAs per sample:
-head(na_counts[["peptide::raw"]]$nNAcols) %>% as_tibble()
-```
-
-For each assay the following tables are available:
-```{r print_na_counts}
+# for each assay the following tables are available:
 print(names(na_counts[["peptide::raw"]]))
 ```
+Here, nNA is the number of missing values in the assay, and pNA is their
+proportion. It is possible to inspect the per-feature and per-sample
+breakdown for each assay in the tables listed above.
 
-Visualisations help explore batch-specific patterns of missingness. Firstly, we
+Visualizations help explore batch-specific patterns of missingness. Firstly, we
 define a color scheme which will be used in all diagnostic plots:
 
 ```{r define_colors}
@@ -239,37 +250,33 @@ color_scheme <- sample_annotation_to_colors(
 )
 ```
 
-Displaying features that contain at least one missing as a heatmap: 
+`plot_NA_heatmap()` displays the features that contain at least one missing
+value as a heatmap (by default for the last created assay); to display multiple
+assays in one plot, specify them using the `pbf_name` parameter:
 
-```{r plot_na_heatmap_single, fig.show='hold', fig.width=10, fig.height=4}
+```{r plot_na_heatmap, fig.show='hold', fig.width=6, fig.height=3.4, fig.wide=TRUE}
 plot_NA_heatmap(
-    pbf, # by default the last created assay
+    pbf,
+    pbf_name = c("peptide::raw", "protein::raw"),
     show_rownames = FALSE, show_row_dend = FALSE,
-    color_by = "Lab"
+    label_by = "No", # hide the 118 run labels
+    color_by = "Lab", # annotation column shown as the color bar
+    color_scheme = color_scheme
 )
 ```
+
+In both assays, the runs cluster by lab, and the missing values (black) form
+blocks that span whole labs.
 
 To display all features, set `drop_complete = FALSE`. When the number of
 features or samples exceeds 5000, a random subset of 5000 rows or columns
 is used for visualization by default. To display the entire dataset, set
 `use_subset = FALSE`.
 
-To display multiple assays in one plot,  specify them
-using `pbf_name` parameter:
+`plot_NA_frequency()` shows, for each assay, how many features are observed in
+a given number of runs:
 
-```{r plot_na_heatmap_multi, fig.show='hold', fig.width=10, fig.height=4}
-plot_NA_heatmap(
-    pbf,
-    pbf_name = c("peptide::raw", "protein::raw"),
-    show_rownames = FALSE, show_row_dend = FALSE,
-    color_by = "Lab"
-)
-```
-
-The overlap between peptide and protein identifications across samples can
-be visualized as follows:
-
-```{r plot_na_frequency_panel, fig.show='hold', fig.width=7, fig.height=4}
+```{r plot_na_frequency_panel, fig.show='hold', fig.width=5.5, fig.height=3.1, fig.wide=TRUE}
 plot_NA_frequency(
     pbf,
     pbf_name = c("peptide::raw", "protein::raw"),
@@ -277,8 +284,36 @@ plot_NA_frequency(
 )
 ```
 
-In the resulting plot, particularly for peptides, batch-specific patterns are
-evident, reflecting the 23-24 samples contributed by each laboratory.
+Each laboratory contributed 23-24 runs. Besides the features observed in all
+runs, the precursor counts peak at 23-24 and at 94-95 runs, that is, at
+features observed in one lab or in four labs. Proteins are more complete:
+`r sum(na_counts[["protein::raw"]]$nNArows$nNA == 0)` of
+`r nrow(pbf[["protein::raw"]])` protein groups are observed in every run.
+
+`pb_groupfilterNA()` applies the missing-value threshold within groups of
+runs and keeps a feature that passes in at least one group, such as a protein
+observed in one condition only. By default (`mask_failing = TRUE`), values in
+the groups that fail are set to missing. Here we group by condition and keep
+the result in a separate object:
+
+```{r group_filter_condition}
+pbf_by_condition <- pb_groupfilterNA(
+    pbf,
+    pbf_name = c("peptide::raw", "protein::raw"),
+    group_cols = "Condition", # annotation column that defines the groups
+    pNA = 0.6 # the maximal proportion of missing values within a group
+)
+nrows(pbf_by_condition) # the filtered assays are added under new names
+```
+
+Compared with the filter over all runs that we apply below, the filter by
+condition keeps
+`r nrow(pbf_by_condition[["peptide::raw_groupfilteredNA"]]) -
+sum(na_counts[["peptide::raw"]]$nNArows$pNA <= 0.6)` more precursors and
+`r nrow(pbf_by_condition[["protein::raw_groupfilteredNA"]]) -
+sum(na_counts[["protein::raw"]]$nNArows$pNA <= 0.6)` more protein groups.
+The groups should be biological: grouped by lab, the filter would also keep
+features observed in a single lab, for which no lab effect can be estimated.
 
 Here, we apply a simple filter that retains only features quantified in at
 least 40% of the samples.
@@ -286,75 +321,101 @@ This threshold can be adjusted if necessary.
 
 ```{r apply_missing_filter}
 pbf <- pb_filterNA(
-    pbf, # without specifying, the filter will be applied to all assays in the object
+    pbf, # without pbf_name, the filter applies to all assays
     inplace = TRUE, # if false, filtered matrix will be saved as a new assay.
     pNA = 0.6 # the maximal proportion of missing values per feature
 )
 pbf
 ```
 
-After filtering, the `ProBatchFeatures` object stores fewer features,
-which sharpens downstream diagnostics.
+Because the filter ran "in place", the assay names did not change: from here
+on, `peptide::raw` and `protein::raw` hold the filtered data, and the
+operation log records the filtering.
 
-```{r plot_na_heatmap_filtered, fig.show='hold', fig.width=7, fig.height=4}
-plot_NA_heatmap(
+`plot_grouped_NA_heatmap()` shows, for each group of runs defined by
+`color_by`, the fraction of runs in which a feature is observed. Here we group
+the filtered assays by lab:
+
+```{r plot_grouped_na_heatmap, fig.show='hold', fig.width=6, fig.height=3.4, fig.wide=TRUE}
+plot_grouped_NA_heatmap(
     pbf,
     pbf_name = c("peptide::raw", "protein::raw"),
     show_rownames = FALSE, show_row_dend = FALSE,
-    color_by = "Lab", # currently only one level is supported
-    border_color = NA # pheatmap parameter to remove cell borders
+    label_by = "No",
+    color_by = "Lab",
+    color_scheme = color_scheme
 )
 ```
 
-However, as the plots indicate, the remaining patterns of missingness are still associated with the lab.  
-To remove the residual systematic effects from the data, we further perform
-normalization and batch-effect correction.
+However, as the plots indicate, the remaining patterns of missingness are
+still associated with the lab: some features are not observed at all in one
+or more labs (black cells).
+We perform normalization and batch effect correction to remove the
+systematic lab effects from the measured intensities, and the missing-value
+policies in Step 4 control how the correction handles the incomplete features.
 
 ## Step 2 - log2-transformation
 
 Proteomics data are commonly log-transformed to stabilize variance for
-statistical analysis and data visualization. Here, we perform a
+statistical analysis and data visualization.
+
+This and the following processing steps are applied and logged with
+`pb_transform()`. `pb_list_steps()` lists the registered steps:
+
+```{r list_steps}
+registered_steps <- pb_list_steps(details = TRUE)[, c("name", "kind", "label")]
+print(as.data.frame(registered_steps), right = FALSE, row.names = FALSE)
+```
+
+In `pb_transform()`, `steps` names one or more of these steps, and
+`params_list` holds one list of arguments per step. Here, we perform a
 log2-transformation of both peptide- and protein-level data:
 
 ```{r run_log_transform}
-pbf <- log_transform_dm(
+pbf <- pb_transform(
     pbf,
-    log_base = 2, offset = 1,
-    pbf_name = "protein::raw"
+    from = "protein::raw",
+    steps = "log2",
+    params_list = list(list(offset = 1)) # log2(intensity + 1)
 )
 
-pbf <- log_transform_dm(
+pbf <- pb_transform(
     pbf,
-    log_base = 2, offset = 1,
-    pbf_name = "peptide::raw"
+    from = "peptide::raw",
+    steps = "log2",
+    params_list = list(list(offset = 1))
 )
 
 pbf
+
+# a virtual target is recomputed when it is requested
+pb_assay_matrix(pbf, assay = "protein::log2_on_raw")[1:3, 1:3]
 ```
 
-After log-transformation, `pbf` records the virtual targets
-`peptide::log2_on_raw` and `protein::log2_on_raw`. Because log-transformation is
-fast to recompute, these results are replayed when requested instead of being
-stored as assays by default. Set `store_fast_steps = TRUE` or supply an
-explicit `final_name` to materialize them.
+After log-transformation, the summary lists `peptide::log2_on_raw` and
+`protein::log2_on_raw` as "virtual targets". Log-transformation is a fast step,
+that is, cheap to recompute, so its result is recorded and recomputed on
+request instead of stored. Set `store_fast_steps = TRUE` or supply an explicit
+`final_name` to store it as an assay.
 
 
 The intensity distributions of each sample after log-transformation can be
 visualized as boxplots to identify potential batch-specific shifts:
 
-```{r plot_logmean, fig.height=6, fig.width=8, warning=FALSE}
+```{r plot_logmean, fig.height=4.1, fig.width=5.5, fig.wide=TRUE, warning=FALSE}
 plot_boxplot(
     pbf,
     pbf_name = c(
         "peptide::log2_on_raw", "protein::log2_on_raw"
-    ), # plot multiple on one
+    ), # several assays in one figure
     sample_id_col = "Run",
     order_col = "Run",
     batch_col = "Lab",
     color_by_batch = TRUE,
     color_scheme = color_scheme,
+    label_samples = FALSE, # hide the 118 run labels on the x-axis
     base_size = 7,
-    plot_ncol = 1, # how many columns use for plotting multy-assay plot
+    plot_ncol = 1, # number of columns of a multi-assay plot
     plot_title = c( # title for each assay
         "Peptide level - log2 scale",
         "Protein level - log2 scale"
@@ -362,27 +423,30 @@ plot_boxplot(
 )
 ```
 
-Additionally, the intensity distribution of peptides and
-proteins with and without NAs
-can be plotted:
+In both panels, the runs from one lab have similar intensity distributions,
+while the labs are shifted against each other.
 
-```{r plot_na_density_panels, fig.show='hold', fig.width=10, fig.height=4}
+Additionally, `plot_NA_density()` compares the mean intensities of the features
+with and without missing values:
+
+```{r plot_na_density_panels, fig.show='hold', fig.width=8, fig.height=3.2, fig.wide=TRUE}
 plot_NA_density(
     pbf,
     pbf_name = c("peptide::log2_on_raw", "protein::log2_on_raw")
 )
 ```
-The comparison confirms that log2 stabilises the variance for both
-peptides and proteins, yet the cross-lab shifts in median intensity
-persist and will need to be addressed downstream.
 
+Here, features with missing values are less abundant than complete features, so
+missingness depends on intensity. `plot_NA_intensity()` shows this relation
+feature by feature.
 
 Next, we will perform a Principal Component Analysis (PCA) to get a
 high-level overview of the sample clustering. We expect to see a strong
 batch effect, where samples cluster by their center of origin ("Lab")
-rather than their biological condition ("Condition").
+rather than their biological condition ("Condition"). The two panels differ
+only in how missing values are handled (`fill_the_missing`):
 
-```{r plot_PCA, fig.show='hold', fig.width=8, fig.height=4}
+```{r plot_PCA, fig.show='hold', fig.width=8, fig.height=4, fig.wide=TRUE}
 pca1 <- plot_PCA(
     pbf,
     pbf_name = "protein::log2_on_raw",
@@ -391,8 +455,8 @@ pca1 <- plot_PCA(
     color_by = "Lab",
     shape_by = "Condition",
     fill_the_missing = NULL, # remove incomplete feature rows for this plot
-    plot_title = "NA rows removed, protein, log2",
-    base_size = 10, point_size = 3, point_alpha = 0.5
+    plot_title = "Incomplete rows removed",
+    base_size = 11, point_size = 3, point_alpha = 0.5
 )
 
 pca2 <- plot_PCA(
@@ -400,33 +464,27 @@ pca2 <- plot_PCA(
     pbf_name = "protein::log2_on_raw",
     sample_id_col = "Run",
     color_scheme = color_scheme,
-    color_by = "Condition",
-    shape_by = "Lab",
-    fill_the_missing = 0, # default value is -1
-    plot_title = "NA replaced with 0, protein, log2",
-    base_size = 10, point_size = 3, point_alpha = 0.5
+    color_by = "Lab",
+    shape_by = "Condition",
+    fill_the_missing = -1, # the default: replace missing values with -1
+    plot_title = "Missing values set to -1 (default)",
+    base_size = 11, point_size = 3, point_alpha = 0.5
 )
 
-library(gridExtra)
 grid.arrange(pca1, pca2, ncol = 2, nrow = 1)
 ```
 
-Similarly, the PCA plots clearly demonstrate that the primary source of
-variance in the raw data is the lab.
+Filling the missing values with the default `-1` adds the missingness pattern
+to the PCA, so the later plots use `fill_the_missing = NULL`.
 
 ## Step 3 - median normalization
 
 To make the samples more comparable by removing the effect of sample load on
 intensities, we apply median
-normalization:
+normalization. From here on, we follow the protein level; all steps can be
+applied to peptide-level data in the same way:
 
 ```{r apply_median_normalization}
-pbf <- pb_transform(
-    object = pbf,
-    from = "peptide::log2_on_raw",
-    steps = "medianNorm"
-)
-
 pbf <- pb_transform(
     object = pbf,
     from = "protein::log2_on_raw",
@@ -436,12 +494,10 @@ pbf <- pb_transform(
 pbf
 ```
 
-`pb_transform()` appends `peptide::medianNorm_on_log2_on_raw` and
-`protein::medianNorm_on_log2_on_raw`. We can now plot and compare these assays
-before and after normalization:
+`pb_transform()` appends `protein::medianNorm_on_log2_on_raw`. We plot this
+assay with the same boxplot as in Step 2:
 
-```{r compare_median_norm_diagnostics, fig.show='hold', fig.width=8, fig.height=4}
-# boxplot
+```{r plot_median_norm_boxplot, fig.show='hold', fig.width=5.5, fig.height=2.1, fig.wide=TRUE}
 plot_boxplot(
     pbf,
     sample_id_col = "Run",
@@ -449,42 +505,23 @@ plot_boxplot(
     batch_col = "Lab",
     color_by_batch = TRUE,
     color_scheme = color_scheme,
+    label_samples = FALSE,
     base_size = 7,
-    pbf_name = c("protein::log2_on_raw", "protein::medianNorm_on_log2_on_raw"),
-    plot_ncol = 1,
-    plot_title = c(
-        "Before Median Normalization, protein level",
-        "After Median Normalization, protein level"
-    )
-)
-
-# plot PCA plot
-plot_PCA(
-    pbf,
-    pbf_name = c("protein::log2_on_raw", "protein::medianNorm_on_log2_on_raw"),
-    sample_id_col = "Run",
-    color_scheme = color_scheme,
-    color_by = "Lab",
-    shape_by = "Condition",
-    fill_the_missing = NULL, # remove incomplete feature rows for these plots
-    plot_title = c(
-        "Before Median Normalization, protein level",
-        "After Median Normalization, protein level"
-    ),
-    base_size = 10, point_size = 3, point_alpha = 0.5
+    pbf_name = "protein::medianNorm_on_log2_on_raw",
+    plot_title = "After Median Normalization, protein level"
 )
 ```
 
-Although median normalization made intensity distributions more similar, the
-residual lab-specific batch effects remain evident on the PCA plots
-and need to be corrected.
+Compared with the protein panel of Step 2, the run medians are now aligned.
+The applied type of normalization aligns only the medians, so the lab effects
+remain.
 
-## Step 4 - batch-effect correction
+## Step 4 - batch effect correction
 
-The user can choose from two Core-registered batch-effect correction
-steps: `combat`, backed by `ComBat` [@Johnson2006] from **sva**, and
-`limmaRBE`, backed by `removeBatchEffect()` from **limma**
-[@Ritchie2015]. Both steps can be applied and logged with
+We use two of the batch effect correction methods available in proBatch:
+`combat` (`ComBat` [@Johnson2006] from **sva**), and
+`limmaRBE` (`removeBatchEffect()` from **limma**
+[@Ritchie2015]). Both steps can be applied and logged with
 `pb_transform()`.
 
 Correction methods use the common missing-value policies `"error"`,
@@ -492,164 +529,115 @@ Correction methods use the common missing-value policies `"error"`,
 stops when values are missing. `"keep"` passes missing values to a
 method that supports them, `"drop_features"` removes incomplete feature
 rows, and `"fill"` requires an explicit numeric `fill_value`. Here we
-choose `"drop_features"` so both correction backends receive complete
-feature rows.
+choose `"keep"` for limma, so that it corrects all proteins, and
+`"drop_features"` for ComBat, so that it receives complete feature rows.
 
-```{r prepare_sample_annotations}
-# sample annotations used by both correction methods
-sa <- colData(pbf) %>% as.data.frame()
+Both methods share the arguments that describe the design: `batch_col` names
+the batch factor to remove, and `covariates_cols` names the biological factor
+to protect, so that differences between conditions are modeled and not removed
+together with the lab effect. `pb_transform()` passes the sample annotation
+stored in the object to each step, so the calls name only its columns:
+
+```{r correction_args}
+correction_args <- list(batch_col = "Lab", covariates_cols = "Condition")
 ```
 
-Apply **limma**'s `removeBatchEffect()` to log-transformed and normalized data:
+Apply **limma**'s `removeBatchEffect()` or, alternatively, `ComBat` to
+log-transformed and normalized data:
 
-```{r apply_limma_correction}
+```{r apply_protein_correction}
 # limma::removeBatchEffect method
 pbf <- pb_transform(
     pbf,
-    from = "protein::log2_on_raw",
-    steps = "limmaRBE",
-    params_list = list(list(
-        sample_annotation = sa,
-        batch_col = "Lab",
-        covariates_cols = c("Condition"),
-        fill_the_missing = "drop_features"
-    ))
-)
-
-pbf <- pb_transform(
-    pbf,
     from = "protein::medianNorm_on_log2_on_raw",
     steps = "limmaRBE",
-    params_list = list(list(
-        sample_annotation = sa,
-        batch_col = "Lab",
-        covariates_cols = c("Condition"),
-        fill_the_missing = "drop_features"
+    params_list = list(c(
+        correction_args,
+        fill_the_missing = "keep",
+        details = TRUE # also report the design support of each protein
     ))
 )
-```
 
-Because batch-effect correction is not a `fast step`, two new
-protein-level assays are materialized:
-
-- `protein::limmaRBE_on_log2_on_raw`
-- `protein::limmaRBE_on_medianNorm_on_log2_on_raw`
-
-Both contain only complete feature rows because this example requested
-`"drop_features"`.
-
-```{r inspect_pbf_after_limma}
-print(pbf)
-```
-
-Alternatively, batch effect correction can be performed using `ComBat`:
-
-```{r apply_combat_correction}
 # sva::ComBat wrapped via pb_transform()
 pbf <- pb_transform(
     pbf,
-    from = "protein::log2_on_raw",
-    steps = "combat",
-    params_list = list(list(
-        sample_annotation = sa,
-        batch_col = "Lab",
-        sample_id_col = "Run",
-        par.prior = TRUE,
-        fill_the_missing = "drop_features"
-    ))
-)
-
-pbf <- pb_transform(
-    pbf,
     from = "protein::medianNorm_on_log2_on_raw",
     steps = "combat",
-    params_list = list(list(
-        sample_annotation = sa,
-        batch_col = "Lab",
-        sample_id_col = "Run",
-        par.prior = TRUE,
-        fill_the_missing = "drop_features"
-    ))
+    params_list = list(c(correction_args, fill_the_missing = "drop_features"))
 )
 ```
-These examples explicitly drop incomplete features. `fill_the_missing = "keep"`
-retains NA subject to the fitting limits in `correct_with_ComBat()`.
-Use `"fill"` with a finite numeric `fill_value` to replace NA; the default
-`"error"` rejects them.
 
-```{r inspect_pbf_after_combat}
-print(pbf)
-```
+Because batch effect correction is not a fast step, the corrected assays
+are stored. ComBat uses `"drop_features"`, so its assay contains only the
+proteins without missing values:
+`r nrow(pbf[["protein::combat_on_medianNorm_on_log2_on_raw"]])` of the
+`r nrow(pbf[["protein::raw"]])` filtered proteins. The limma assay contains
+all of them, and their missing values stay missing.
 
-Similarly, two new protein-level ComBat assays are materialized:
-
-- `protein::combat_on_log2_on_raw`
-- `protein::combat_on_medianNorm_on_log2_on_raw`
-
-The corrected assays contain fewer protein groups than the filtered raw
-data whenever incomplete features were dropped.
-
-All steps can be applied to peptide-level data in the same way:
-
-```{r apply_batch_correction_peptide}
-pbf <- pb_transform(
-    pbf,
-    from = "peptide::medianNorm_on_log2_on_raw",
-    steps = "limmaRBE",
-    params_list = list(
-        list(
-            sample_annotation = sa,
-            batch_col = "Lab",
-            covariates_cols = c("Condition"),
-            fill_the_missing = "drop_features"
-        )
-    )
-)
-
-pbf <- pb_transform(
-    pbf,
-    from = "peptide::medianNorm_on_log2_on_raw",
-    steps = "combat",
-    params_list = list(
-        list(
-            sample_annotation = sa,
-            batch_col = "Lab",
-            sample_id_col = "Run",
-            par.prior = TRUE,
-            fill_the_missing = "drop_features"
-        )
-    )
-)
-
+```{r inspect_pbf}
 pbf
 ```
 
-Two new peptide-level assays are materialized:
+With `details = TRUE`, the `limmaRBE` step also reports for which proteins
+all effects of the design can be estimated. `pb_step_artifacts()` returns
+this report:
 
-- `peptide::limmaRBE_on_medianNorm_on_log2_on_raw`
-- `peptide::combat_on_medianNorm_on_log2_on_raw`
+```{r limma_design_support}
+support <- pb_step_artifacts(
+    pbf,
+    assay = "protein::limmaRBE_on_medianNorm_on_log2_on_raw"
+)$support
+table(full_rank = support$features$full_rank)
+```
 
-As at the protein level, each contains only feature rows that were
-complete across samples under the requested policy.
+The `r sum(!support$features$full_rank)` proteins without full rank are not
+observed at all in one or more labs (black cells in the grouped heatmap of
+Step 1). For these proteins, limma aligns the labs in which they are observed.
+
+We advise against imputing before the correction (see the main proBatch
+vignette), because imputed values would bias the estimated lab effects.
+
+If a later analysis needs complete data, imputation can be performed on the
+corrected assay instead, here with half of the observed minimum of each
+protein:
+
+```{r impute_after_correction}
+pbf_imputed <- pb_transform(
+    pbf,
+    from = "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
+    steps = "imputeMinimum",
+    params_list = list(list(
+        scope = "feature", # use the minimum of each protein
+        fraction = 0.5, # impute half of it
+        log_base = 2 # the assay is on the log2 scale
+    ))
+)
+
+# imputed values stay marked; percentage of imputed values per lab:
+imputed <- pb_step_artifacts(pbf_imputed)$imputed
+round(100 * tapply(colMeans(imputed), pbf_imputed$Lab, mean), 1)
+```
+
+The imputed values are concentrated in two labs, so the imputation brings a
+difference between the labs back. We therefore continue with the assays
+without imputed values.
 
 ## Step 5 - assess processed assays
 
-The four new assays (`protein::limmaRBE_on_…` and `protein::combat_on_…`) are
+The new assays (`protein::limmaRBE_on_…` and `protein::combat_on_…`) are
 now stored alongside the previous processing steps. We can explore these assays
 using PCA to verify that the batch effect has been successfully removed and
 compare them to the data before batch effect correction.
 
 ### Principal component analysis
 
-The progression from log$_2$-transformed to batch-corrected assays demonstrates
-the expected reduction in lab-specific variance and a clearer separation by
-biological condition in the final panel.
+We plot the protein data at three stages, from median-normalized to
+batch-corrected:
 
-```{r plot_pca_limma_series, fig.height=7, fig.show='hold', fig.width=8, message=FALSE, warning=FALSE}
+```{r plot_pca_before_after, fig.height=2.90, fig.show='hold', fig.width=7, fig.wide=TRUE, message=FALSE, warning=FALSE}
 plot_PCA(
     pbf,
     pbf_name = c(
-        "protein::log2_on_raw",
         "protein::medianNorm_on_log2_on_raw",
         "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
         "protein::combat_on_medianNorm_on_log2_on_raw"
@@ -659,48 +647,32 @@ plot_PCA(
     color_by = "Lab",
     shape_by = "Condition",
     fill_the_missing = NULL,
+    plot_title = c("Median normalized", "limma corrected", "ComBat corrected"),
+    plot_ncol = 3,
     base_size = 8, point_size = 3, point_alpha = 0.5
 )
 ```
 
-Similarly, for peptide-level data:
-
-```{r plot_pca_peptides, fig.height=7, fig.show='hold', fig.width=8, message=FALSE, warning=FALSE}
-plot_PCA(
-    pbf,
-    pbf_name = c(
-        "peptide::log2_on_raw",
-        "peptide::medianNorm_on_log2_on_raw",
-        "peptide::limmaRBE_on_medianNorm_on_log2_on_raw",
-        "peptide::combat_on_medianNorm_on_log2_on_raw"
-    ),
-    sample_id_col = "Run",
-    color_scheme = color_scheme,
-    color_by = "Lab",
-    shape_by = "Condition",
-    fill_the_missing = NULL,
-    base_size = 8, point_size = 3, point_alpha = 0.5
-)
-```
+Median normalization made the intensity distributions more similar, but the
+runs still group by lab. After either correction, the labs overlap, and PC1
+separates the conditions.
 
 ### t-SNE and UMAP
 
-Core also provides `plot_TSNE()` and `plot_UMAP()` for matrices and
-`ProBatchFeatures` objects. Like PCA, these functions treat matrix
-columns as samples and align `colData()` by `sample_id_col`. Their
-plotting-family `fill_the_missing` control is deliberately different
-from the correction policy above: the default numeric value `-1` fills
-missing values, while `NULL` (or `FALSE`) removes incomplete feature
-rows. Both choices emit a warning when missing values are present.
+proBatch also provides `plot_TSNE()` and `plot_UMAP()`, which take the
+arguments of `plot_PCA()`. In the plotting functions, `fill_the_missing` is
+different from the correction policy above: the default value `-1` fills
+missing values, while `NULL` removes incomplete feature rows. Supply
+`random_state` when reproducible UMAP coordinates are required:
 
-A single selected assay returns a static `ggplot`. Supply
-`random_state` explicitly when reproducible UMAP coordinates are
-required; omitting it leaves randomness under the caller's control:
-
-```{r plot_umap_single, fig.height=3.2, fig.width=4, eval=requireNamespace("umap", quietly=TRUE)}
-umap_protein <- plot_UMAP(
+```{r plot_umap_before_after, fig.height=2.90, fig.width=7, fig.wide=TRUE, eval=requireNamespace("umap", quietly=TRUE)}
+plot_UMAP(
     pbf,
-    pbf_name = "protein::combat_on_medianNorm_on_log2_on_raw",
+    pbf_name = c(
+        "protein::medianNorm_on_log2_on_raw",
+        "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
+        "protein::combat_on_medianNorm_on_log2_on_raw"
+    ),
     sample_id_col = "Run",
     color_by = "Lab",
     shape_by = "Condition",
@@ -708,221 +680,130 @@ umap_protein <- plot_UMAP(
     fill_the_missing = NULL,
     n_neighbors = 10,
     random_state = 2026,
-    plot_title = "UMAP after protein-level ComBat correction"
+    plot_title = c("Median normalized", "limma corrected", "ComBat corrected"),
+    plot_ncol = 3,
+    base_size = 8, point_size = 3, point_alpha = 0.5
 )
-umap_protein
 ```
+
+Before the correction, the runs form one group per lab and condition. After
+either correction, the runs group by condition, and the labs are mixed within
+each group.
 
 For multiple assays, `pbf_name = NULL` selects assays in object order,
 whereas an explicit vector preserves the requested order. Shared
 arguments are supplied normally, and `assay_args` is a named list keyed
-by selected assay for settings that differ between assays. The next
-example requests a specific order, assigns per-assay t-SNE seeds and
-backend settings, and asks for both the arranged grob and its named plot
-list:
+by selected assay for settings that differ between assays.
 
-```{r plot_tsne_multi, fig.height=5, fig.width=9, eval=requireNamespace("Rtsne", quietly=TRUE) && requireNamespace("gridExtra", quietly=TRUE)}
-embedding_assays <- c(
-    "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
-    "protein::combat_on_medianNorm_on_log2_on_raw"
-)
-n_embedding_samples <- ncol(pb_assay_matrix(pbf, embedding_assays[[1L]]))
-tsne_perplexity <- min(
-    10,
-    max(1, floor((n_embedding_samples - 1) / 3))
-)
-tsne_args <- setNames(
-    list(
-        list(
-            perplexity = tsne_perplexity,
-            max_iter = 300,
-            random_seed = 2026
-        ),
-        list(
-            perplexity = tsne_perplexity,
-            max_iter = 300,
-            random_seed = 2027
-        )
-    ),
-    embedding_assays
-)
+For all three assays, the t-SNE gives the same picture as the UMAP; it uses
+`perplexity` and `random_seed` instead of `n_neighbors` and `random_state`.
 
-tsne_protein <- plot_TSNE(
-    pbf,
-    pbf_name = embedding_assays,
-    sample_id_col = "Run",
-    color_by = "Lab",
-    shape_by = "Condition",
-    color_scheme = color_scheme,
-    fill_the_missing = NULL,
-    plot_title = setNames(
-        c("limma corrected", "ComBat corrected"),
-        embedding_assays
-    ),
-    assay_args = tsne_args,
-    return_gridExtra = TRUE,
-    plot_ncol = 2
-)
-names(tsne_protein$plots) # same order as embedding_assays
-grid::grid.draw(tsne_protein$grob)
-```
+`plot_TSNE()` requires at least four samples in each selected assay, and
+if a requested perplexity is too large for an assay's sample count,
+it will be reduced to the supported maximum with a warning.
 
-`plot_TSNE()` requires at least four samples in each selected assay.
-`random_seed` controls t-SNE reproducibility. If a requested perplexity
-is too large for an assay's sample count, Core reduces it to the
-supported maximum and warns.
-
-Static rendering is the default and does not require Plotly. To make the
-embeddings interactive, set `use_plotlyrender = TRUE`. One assay returns
-one `plotly` object, while multiple assays return a named ordered list.
-Set `return_subplots = TRUE` to combine a multi-assay result;
-`subplot_ncol` and `share_axes` control its layout. The example below
-shows both return forms:
-
-```{r plot_umap_interactive, eval=FALSE}
-embedding_assays <- c(
-    "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
-    "protein::combat_on_medianNorm_on_log2_on_raw"
-)
-umap_args <- setNames(
-    list(
-        list(n_neighbors = 10, random_state = 2026),
-        list(n_neighbors = 15, random_state = 2027)
-    ),
-    embedding_assays
-)
-
-umap_plotly_list <- plot_UMAP(
-    pbf,
-    pbf_name = embedding_assays,
-    sample_id_col = "Run",
-    color_by = "Lab",
-    shape_by = "Condition",
-    color_scheme = color_scheme,
-    fill_the_missing = NULL,
-    assay_args = umap_args,
-    use_plotlyrender = TRUE
-)
-names(umap_plotly_list) # same order as embedding_assays
-
-umap_subplot <- plot_UMAP(
-    pbf,
-    pbf_name = embedding_assays,
-    sample_id_col = "Run",
-    color_by = "Lab",
-    shape_by = "Condition",
-    color_scheme = color_scheme,
-    fill_the_missing = NULL,
-    assay_args = umap_args,
-    use_plotlyrender = TRUE,
-    return_subplots = TRUE,
-    subplot_ncol = 2,
-    share_axes = c(x = TRUE, y = TRUE)
-)
-umap_subplot
-```
+Static plots are the default. Set `use_plotlyrender = TRUE` to get interactive
+`plotly` objects instead.
 
 ### Hierarchical clustering
 
 Hierarchical clustering provides another way to explore sample similarities.
-Here we display clustering results for
-`protein::combat_on_medianNorm_on_log2_on_raw` and
-`protein::limmaRBE_on_medianNorm_on_log2_on_raw` assays and colour
-samples by lab and condition:
+Here we display clustering results for the normalized and the ComBat-corrected
+assays and color the runs by lab and condition. Unlike the other plots, this
+function takes the color scheme through its `color_list` argument:
 
-```{r plot_hclust_combat, fig.show='hold', fig.width=12, fig.height=4}
+```{r plot_hclust_before_after, fig.show='hold', fig.width=9, fig.height=4, fig.wide=TRUE, results='hide'}
 plot_hierarchical_clustering(
-    pbf,
-    pbf_name = "protein::combat_on_medianNorm_on_log2_on_raw",
-    sample_id_col = "Run",
-    label_font = 0.6,
-    color_list = color_scheme
-)
-```
-
-```{r plot_hclust_limma, fig.show='hold', fig.width=12, fig.height=4}
-plot_hierarchical_clustering(
-    pbf,
-    pbf_name = "protein::limmaRBE_on_medianNorm_on_log2_on_raw",
-    sample_id_col = "Run",
-    label_font = 0.6,
-    color_list = color_scheme,
-    fill_the_missing = NULL
-)
-```
-
-### Principal Variance Component Analysis (PVCA)
-
-PVCA quantifies the contribution of known factors to the observed
-variance [@bushel2025pvca] which can be compared across raw, normalised, and
-ComBat-corrected assays:
-
-```{r plot_pvca_panels, fig.height=4, fig.show='hold', fig.width=5, message=FALSE, warning=FALSE}
-plot_PVCA(
     pbf,
     pbf_name = c(
         "protein::medianNorm_on_log2_on_raw",
         "protein::combat_on_medianNorm_on_log2_on_raw"
     ),
     sample_id_col = "Run",
+    label_samples = FALSE,
+    color_list = color_scheme,
+    fill_the_missing = NULL,
+    plot_title = c("Median normalized", "ComBat corrected"),
+    return_ggplot = FALSE
+)
+```
+
+Before the correction, the runs cluster by lab, and the conditions separate
+only within each lab. After the correction, the main split of the dendrogram
+follows the conditions, and the labs are mixed within both branches.
+
+### Principal Variance Component Analysis (PVCA)
+
+PVCA quantifies the contribution of known factors to the observed
+variance [@bushel2025pvca]. We compare the normalized, the ComBat-corrected,
+and the limma-corrected assays:
+
+```{r plot_pvca_panels, fig.height=2, fig.show='hold', fig.width=5, fig.wide=TRUE, message=FALSE, warning=FALSE}
+plot_PVCA(
+    pbf,
+    pbf_name = c(
+        "protein::medianNorm_on_log2_on_raw",
+        "protein::combat_on_medianNorm_on_log2_on_raw",
+        "protein::limmaRBE_on_medianNorm_on_log2_on_raw"
+    ),
+    sample_id_col = "Run",
     technical_factors = c("Lab"),
     biological_factors = c("Condition"),
     fill_the_missing = NULL,
     base_size = 7,
-    plot_ncol = 2, # the number of plots in a row
-    variance_threshold = 0 # the percentile value of weight each of the
-    # covariates needs to explain
-    # (the rest will be lumped together)
+    stacked_bar = TRUE, # one bar per assay on a shared axis
+    stacked_plot_title = NULL, # no title above the bars
+    variance_threshold = 0 # show every component; do not pool small ones
 )
 ```
 
+In the legend, `technical` is the variance explained by Lab, `biological` by
+Condition, and `biol:techn` by their interaction. After normalization, Lab
+explains 0.56 of the variance, and after either correction method, it is
+reduced to around 0. Condition then explains most of the variance.
 
-# Materializing an already computed result
-
-Normally, use `pb_transform()` so Core runs the registered step. If the result
-was already computed, wrap it in `pb_step_result()` and materialize it without
-running the provider again:
-
-```{r materialize_external_result, eval=FALSE}
-computed <- provider_function(input_matrix, option = "value")
-result <- pb_step_result(computed$matrix, computed$artifacts)
-
-materialized_pbf <- pb_materialize_step_result(
-    pbf,
-    from = "peptide::raw",
-    step = "registered_provider_alias",
-    result = result,
-    params = list(option = "value"),
-    final_name = "peptide::provider_on_raw"
-)
-pb_step_artifacts(materialized_pbf, "peptide::provider_on_raw")
-```
-
-Core validates and records the supplied result; the caller asserts that it was
-computed with the recorded step and parameters.
+By default, `plot_PVCA()` fits Lab and Condition as random effects. To fit them
+as fixed effects, `model = "fixed"` can be supplied. The `variance_threshold`
+argument controls whether small components are pooled and counted as `residual`.
 
 
-# Inspecting operation log
+# Inspecting lineage and extracting results
 
-Each call to `pb_transform()` or `pb_filterNA()` creates a log entry that
-records the source assay, the applied operation, and the resulting assay name.
+Each call to `pb_transform()`, `pb_filterNA()`, or `pb_add_level()` creates a
+log entry that records the source assay, the applied operation, and the
+resulting assay name.
 Reviewing this log ensures that complex processing pipelines remain
 transparent and reproducible.
 
 ```{r show_operation_log}
-get_operation_log(pbf) %>%
-    as_tibble()
+operation_log <- as.data.frame(get_operation_log(pbf))
+print(operation_log[, c("step", "from", "to")], right = FALSE)
 ```
 
-If you need a compact name for the current assay chain (for example, to
-label benchmark results), use
-`pb_pipeline_name(pbf, "protein::combat_on_medianNorm_on_log2_on_raw")`.
+`pb_pipeline_name()` returns a name for the processing of one assay, for
+example to label benchmark results:
 
 ```{r compute_pipeline_name}
 pb_pipeline_name(pbf, "protein::combat_on_medianNorm_on_log2_on_raw")
 ```
 
-## Extracting data matrices from `pbf` object
+The name lists the steps since the last level change, most recent first, and
+includes the in-place filter. `pb_assay_lineage()` returns the full history
+of an assay:
+
+```{r assay_lineage}
+lineage <- pb_assay_lineage(
+    pbf,
+    assay = "protein::combat_on_medianNorm_on_log2_on_raw"
+)
+lineage$root
+print(as.data.frame(lineage$operations[, c("step", "to")]), right = FALSE)
+```
+
+The history starts with the level change that the name omits: `pb_add_level()`
+linked the supplied protein matrix to the precursors.
+
+## Extracting data matrices from the `pbf` object
 
 It is possible to extract a specific data matrix from a `ProBatchFeatures`
 object using the assay name:
@@ -930,14 +811,12 @@ object using the assay name:
 ```{r matr}
 extracted_matrix <- pb_assay_matrix(
     pbf,
-    assay = "peptide::raw"
+    assay = "protein::combat_on_medianNorm_on_log2_on_raw"
 )
-# show
 extracted_matrix[1:5, 1:5]
-rm(extracted_matrix)
 ```
 
-For consistency with the main **ProBatch** vignette, assay can also be
+For consistency with the main proBatch vignette, an assay can also be
 extracted in the long format. In this case, the
 `sample_id_col` needs to be specified:
 
@@ -945,13 +824,66 @@ extracted in the long format. In this case, the
 extracted_long <- pb_as_long(
     pbf,
     sample_id_col = "Run",
-    pbf_name = "peptide::raw"
+    pbf_name = "protein::combat_on_medianNorm_on_log2_on_raw"
 )
 
-# show
 extracted_long[1:3, ]
-rm(extracted_long)
 ```
+
+# Extending pipelines
+
+## Registering a custom step
+
+`pb_register_step()` adds a user-defined function to the registered steps, so
+that `pb_transform()` can run and log it. The function takes a data matrix and
+returns the transformed one.
+For example, here, it aligns the upper quartiles of the runs:
+
+```{r register_custom_step}
+upper_quartile_norm <- function(data_matrix) {
+    uq <- apply(data_matrix, 2, quantile, probs = 0.75, na.rm = TRUE)
+    sweep(data_matrix, 2, uq - mean(uq))
+}
+pb_register_step("upperQuartile", upper_quartile_norm)
+
+pbf_custom <- pb_transform(
+    pbf,
+    from = "protein::log2_on_raw",
+    steps = "upperQuartile"
+)
+custom_log <- as.data.frame(get_operation_log(pbf_custom))
+print(tail(custom_log[, c("step", "from", "to")], 1), right = FALSE)
+```
+
+A step can also use the sample annotation (see `?pb_register_step`) and return
+additional results, such as a fitted model (see `?pb_step_result`).
+
+## Materializing an already computed result
+
+Normally, use `pb_transform()` so proBatch runs the registered step. If the
+result was already computed, wrap it in `pb_step_result()` and materialize it
+without running the step again:
+
+```{r materialize_external_result}
+# limma was run outside the object
+computed <- limma::removeBatchEffect(
+    pb_assay_matrix(pbf, "protein::medianNorm_on_log2_on_raw"),
+    batch = pbf$Lab,
+    group = pbf$Condition
+)
+
+materialized_pbf <- pb_materialize_step_result(
+    pbf,
+    from = "protein::medianNorm_on_log2_on_raw",
+    step = "limmaRBE",
+    result = pb_step_result(computed),
+    params = c(correction_args, fill_the_missing = "keep"),
+    final_name = "protein::limma_on_medianNorm_on_log2_on_raw"
+)
+```
+
+proBatch validates and records the supplied result; the caller asserts that it
+was computed with the recorded step and parameters.
 
 # Session info
 

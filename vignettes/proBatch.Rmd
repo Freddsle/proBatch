@@ -1,15 +1,21 @@
 ---
 title: "proBatch"
-author: |
-  | Jelena Čuklina, Chloe H. Lee, Patrick Pedrioli and Ruedi Aebersold
-  | Institute of Molecular Systems Biology, Department of Biology, ETH Zurich, Switzerland
+author:
+- name: Jelena Čuklina
+  affiliation: &imsb Institute of Molecular Systems Biology, Department of Biology, ETH Zurich, Switzerland
+- name: Chloe H. Lee
+  affiliation: *imsb
+- name: Patrick Pedrioli
+  affiliation: *imsb
+- name: Ruedi Aebersold
+  affiliation: *imsb
 date: "`r Sys.Date()`"
 output:
   BiocStyle::html_document:
     toc: true
     toc_depth: 2
     number_sections: true
-  pdf_document:
+  BiocStyle::pdf_document:
     toc: true
     toc_depth: 2
     number_sections: true
@@ -49,15 +55,15 @@ options(tinytex.verbose = TRUE)
 
 Recent advances in mass-spectrometry enabled fast and near-exhaustive
 identification and quantification of proteins in complex biological
-samples [1], allowing for the profiling of large-scale datasets.
+samples [@schubert2017quantitative], allowing for the profiling of large-scale datasets.
 Obtaining a sufficiently large dataset is, however, associated with
 considerable logistics efforts. Often multiple handlers at the sample
 preparation and data acquisition steps are involved e.g. protein
 extraction, peptide digestion, instrument cleaning. This introduces
 systematic technical variations known as batch effects.
 
-Batch effects can alter or obscure the biological signal in the data [2,
-3]. Thus, the presence and severity of batch effects should be assessed,
+Batch effects can alter or obscure the biological signal in the data [@williams2016systems;
+@liu2015quantitative]. Thus, the presence and severity of batch effects should be assessed,
 and, if necessary, corrected.
 
 The fundamental objective of the batch effects adjustment procedure is
@@ -78,7 +84,7 @@ correction improved the quality of the data.
 
 The pipeline, summarizing this workflow, is shown in Fig.1.
 
-```{r batch_workflow, include = TRUE, fig.align = 'center', echo=FALSE, fig.cap='proBatch in batch correction workflow', out.width = '50%'}
+```{r batch-workflow, include = TRUE, fig.align = 'center', echo=FALSE, fig.cap='proBatch in batch correction workflow', out.width = '91.85%'}
 knitr::include_graphics("Batch_effects_workflow_staircase.png")
 ```
 
@@ -94,7 +100,7 @@ preceding and following batch effects analysis and correction.
 
 -   It is assumed that the initial data processing is completed. In mass
     spectrometry-based proteomics, this involves primarily
-    peptide-spectrum matching [4, 5] and FDR control [6].
+    peptide-spectrum matching [@rost2014openswath; @pedrioli2009trans] and FDR control [@rosenberger2017statistical].
 
 -   Data filtering is commonly the next step of data processing. In the
     context of batch effects correction, both peptide and sample
@@ -444,7 +450,7 @@ The `plot_sample_mean()` function illustrates global average vs. sample
 running order. This can be helpful to visualize the global quantitative
 pattern and to identify discrepancies within or between batches.
 
-```{r plot_mean, fig.show='hold', fig.width=5, fig.height=2}
+```{r plot_mean, fig.show='hold', fig.width=6, fig.height=2.4, fig.wide=TRUE}
 plot_sample_mean(
     log_transformed_matrix, example_sample_annotation,
     order_col = "order",
@@ -466,7 +472,7 @@ signal was decreasing.
 Alternatively, `plot_boxplot()` captures the global distribution vs.
 the sample running order.
 
-```{r plot_boxplots, fig.show='hold', fig.width=10, fig.height=5}
+```{r plot_boxplots, fig.show='hold', fig.width=11, fig.height=5.5, fig.wide=TRUE}
 log_transformed_long <- matrix_to_long(log_transformed_matrix)
 batch_col <- "MS_batch"
 plot_boxplot(
@@ -567,7 +573,7 @@ global pattern improved by generating mean or boxplots and comparing
 them side by side. Here are the mean plots before and after
 normalization of the log transformed dataset.
 
-```{r plot_mean_normalized, fig.show='hold', fig.width=5, fig.height=2}
+```{r plot_mean_normalized, fig.show='hold', fig.width=6, fig.height=2.4, fig.wide=TRUE}
 plot_sample_mean(
     normalized_matrix, example_sample_annotation,
     color_by_batch = TRUE, ylimits = c(12, 16),
@@ -606,7 +612,7 @@ Once your color annotation is ready, for the specific covariates of
 interest, you can subset the color dataset and feed it into the
 clustering functions.
 
-```{r plot_hierarchical, fig.show='hold', fig.width=10, fig.height=5}
+```{r plot_hierarchical, fig.show='hold', fig.width=8, fig.height=4, fig.wide=TRUE}
 selected_annotations <- c("MS_batch", "digestion_batch", "Diet")
 
 # Plot clustering between samples
@@ -626,7 +632,7 @@ Similarly, you can plot a heatmap by supplementing the color list. Use
 
 \pagebreak
 
-```{r plot_heatmap, fig.show='hold', fig.width=10, fig.height=11}
+```{r plot_heatmap, fig.show='hold', fig.width=7, fig.height=7.7, fig.wide=TRUE}
 plot_heatmap_diagnostic(
     normalized_matrix, example_sample_annotation,
     factors_to_plot = selected_annotations,
@@ -649,7 +655,7 @@ particularly convenient to assess replicate similarity.
 You can identify the covariate leading the direction of variations by
 coloring potential candidates.
 
-```{r plot_PCA, fig.show='hold', fig.width=14, fig.height=8.5}
+```{r plot_PCA, fig.show='hold', fig.width=7.5, fig.height=4.6, fig.wide=TRUE}
 pca1 <- plot_PCA(
     normalized_matrix, example_sample_annotation,
     color_by = "MS_batch",
@@ -684,7 +690,7 @@ Note that when the color scheme is not provided, `digestion_batch` is
 mapped to continuous scale. Which is why defining color scheme is so
 important.
 
-```{r plot_PCA_spec, fig.show='hold', fig.width=4, fig.height=2.8}
+```{r plot_PCA_spec, fig.show='hold', fig.width=4, fig.height=2.8, fig.small=TRUE}
 pca_spec <- plot_PCA(
     normalized_matrix, example_sample_annotation,
     color_by = "digestion_batch",
@@ -712,7 +718,7 @@ The examples below use the same `normalized_matrix` and
 package, so this example runs only when that package is installed. A fixed
 `random_seed` makes repeated runs reproducible with the same data and settings:
 
-```{r plot_TSNE, fig.show='hold', fig.width=4, fig.height=2.8}
+```{r plot_TSNE, fig.show='hold', fig.width=4, fig.height=2.8, fig.small=TRUE}
 if (requireNamespace("Rtsne", quietly = TRUE)) {
     tsne_plot <- plot_TSNE(
         normalized_matrix,
@@ -732,7 +738,7 @@ if (requireNamespace("Rtsne", quietly = TRUE)) {
 `plot_UMAP()` similarly uses the optional `umap` package. A fixed
 `random_state` makes repeated runs reproducible:
 
-```{r plot_UMAP, fig.show='hold', fig.width=4, fig.height=2.8}
+```{r plot_UMAP, fig.show='hold', fig.width=4, fig.height=2.8, fig.small=TRUE}
 if (requireNamespace("umap", quietly = TRUE)) {
     umap_plot <- plot_UMAP(
         normalized_matrix,
@@ -756,7 +762,7 @@ The main advantage of this approach is the quantification of the
 variance, associated with both technical and biological covariates.
 Briefly, principal variance component analysis uses a linear model to
 match each principal component to the sources of variation and weighs
-the variance of each covariate by the eigenvalue of the PC [7]. Thus,
+the variance of each covariate by the eigenvalue of the PC [@bushel2025pvca]. Thus,
 the resulting value reflects the variance explained by that covariate.
 
 The default `model = "random"` uses `pvca::pvcaBatchAssess()`, including
@@ -776,7 +782,7 @@ keeps small and zero shares as separate rows. Fixed and random shares estimate
 different quantities, and installed `pvca` versions may preprocess input
 differently.
 
-```{r plot_PVCA, fig.show='hold', fig.width=4, fig.height=4}
+```{r plot_PVCA, fig.show='hold', fig.width=5, fig.height=6, fig.small=TRUE}
 plot_PVCA(
     normalized_matrix, example_sample_annotation,
     technical_factors = technical_factors,
@@ -794,8 +800,8 @@ high while technical variance should be kept at minimum[^1].
     The Core PCA, t-SNE, and UMAP plotting functions use the documented
     `fill_the_missing` behavior described above. It has been noticed
     previously that missing
-    values can be associated with technical bias [8], and most commonly,
-    it is suggested that missing values need to be imputed [8-9].
+    values can be associated with technical bias [@karpievitch2012normalization], and most commonly,
+    it is suggested that missing values need to be imputed [@karpievitch2012normalization; @tyanova2016perseus].
     However, we would like to suggest to use missing value imputation
     with extreme caution. First of all, missing value imputation alters
     the sample proximity. Additionally, imputed missing values, which
@@ -813,14 +819,14 @@ In our package, `plot_peptides_of_one_protein()` allows plotting
 peptides of interest e.g. from biologically well understood protein. If
 spike-in proteins or peptides have been added to the mixture, one can
 use the `plot_spike_in()` function instead. In most DIA datasets iRT
-peptides [10] are added in controlled quantities and can be visualized
+peptides [@escher2012using] are added in controlled quantities and can be visualized
 with the `plot_iRT()` function.
 
 In mass-spectrometry, also the trends associated with this order can be
 assessed for a few representative peptides, thus the `order` column is
 also important for this diagnostics.
 
-```{r plot_spikeIn, fig.show='hold'}
+```{r plot_spikeIn, fig.show='hold', fig.width=8, fig.height=5, fig.wide=TRUE}
 normalized_long <- matrix_to_long(normalized_matrix)
 plot_spike_in(
     normalized_long, example_sample_annotation,
@@ -886,7 +892,7 @@ to reflect signal drift, we want to avoid overfitting but be sensitive
 to fit the trend accurately. Currently, we suggest to evaluate several
 peptides to determine the best smoothing degree for a given dataset.
 
-```{r loess_30, fig.show='hold', fig.width=5, fig.height=2.4}
+```{r loess_30, fig.show='hold', fig.width=6, fig.height=2.9, fig.wide=TRUE}
 loess_fit_30 <- adjust_batch_trend_df(
     normalized_long,
     example_sample_annotation,
@@ -904,7 +910,7 @@ plot_with_fitting_curve(
 )
 ```
 
-```{r loess_70, fig.show='hold', fig.width=5, fig.height=2.4}
+```{r loess_70, fig.show='hold', fig.width=6, fig.height=2.9, fig.wide=TRUE}
 loess_fit_70 <- adjust_batch_trend_df(
     normalized_long, example_sample_annotation,
     span = 0.7
@@ -946,7 +952,7 @@ Feature-level median centering is the simplest approach for batch
 effects correction. However, if the variance is different between
 batches, other approaches need to be used.
 
-```{r median_batch, fig.show='hold', fig.width=2.5, fig.height=2}
+```{r median_batch, fig.show='hold', fig.width=6, fig.height=2.9, fig.wide=TRUE}
 peptide_median_df <- center_feature_batch(
     x = loess_fit_df,
     sample_annotation = example_sample_annotation,
@@ -965,7 +971,7 @@ plot_single_feature(
 #### ComBat
 
 ComBat adjusts batch effects using parametric or non-parametric empirical
-Bayes [11]. `correct_with_ComBat()` accepts covariates and long or wide data.
+Bayes [@Johnson2006]. `correct_with_ComBat()` accepts covariates and long or wide data.
 
 With `fill_the_missing = "keep"`, NA pass to sva. Fitted features need at least
 two observations per batch, or one in mean-only mode (`mean.only = TRUE`,
@@ -986,7 +992,7 @@ comBat_df <- correct_with_ComBat(
 To illustrate the correction we use the '10231_QDVDVWLWQQEGSSK_2'
 spike-in peptide.
 
-```{r combat_result, fig.show='hold', fig.width=2.5, fig.height=2}
+```{r combat_result, fig.show='hold', fig.width=6, fig.height=2.9, fig.wide=TRUE}
 plot_single_feature(
     feature_name = "10231_QDVDVWLWQQEGSSK_2",
     df_long = loess_fit_df,
@@ -1090,7 +1096,7 @@ replicate_filenames <- example_sample_annotation %>%
 We plot the 'exploratory' correlation matrix, which can be further
 beautified, see the next chunks.
 
-```{r corr_heatmap, fig.show='hold', fig.width=10, fig.height=11}
+```{r corr_heatmap, fig.show='hold', fig.width=7, fig.height=7.7, fig.wide=TRUE}
 p1_exp <- plot_sample_corr_heatmap(
     log_transformed_matrix,
     samples_to_plot = replicate_filenames,
@@ -1108,7 +1114,7 @@ heatmap_colors <- colorRampPalette(
 )(length(breaksList) + 1)
 ```
 
-```{r corr_samples_heatmap, fig.show='hold', fig.height=4, fig.width=5}
+```{r corr_samples_heatmap, fig.show='hold', fig.height=4, fig.width=5, fig.wide=TRUE}
 # Plot the heatmap with annotations for the chosen samples
 factors_to_show <- c(batch_col, biospecimen_id_col)
 
@@ -1141,7 +1147,7 @@ p2 <- plot_sample_corr_heatmap(
 
 or on one plot: 
 
-```{r corr_samples_heatmap_2, fig.show='hold', fig.height=4, fig.width=10}
+```{r corr_samples_heatmap_2, fig.show='hold', fig.height=4, fig.width=8, fig.wide=TRUE}
 library(gridExtra)
 grid.arrange(grobs = list(p1$gtable, p2$gtable), ncol = 2)
 ```
@@ -1206,7 +1212,7 @@ corr_corr <- sample_cor_batchCor +
     ylim(0.7, 1) + xlab(NULL)
 ```
 
-```{r combine_corr, fig.height=2.5, fig.show='hold', fig.width=6, warning=FALSE}
+```{r combine_corr, fig.height=2.5, fig.show='hold', fig.width=6, fig.wide=TRUE, warning=FALSE}
 grid.arrange(
     grobs = list(raw_corr, corr_corr),
     size = "first", ncol = 2
@@ -1231,7 +1237,7 @@ distribution between peptides of the same protein. However, an
 improvement of peptide correlation may not be clearly exhibited for a
 reduced dataset.
 
-```{r correlation_of_peptides, fig.height=2.5, fig.show='hold', fig.width=6}
+```{r correlation_of_peptides, fig.height=2.5, fig.show='hold', fig.width=6, fig.wide=TRUE}
 peptide_cor_raw <- plot_peptide_corr_distribution(
     log_transformed_matrix,
     example_peptide_annotation,
@@ -1273,46 +1279,3 @@ citation("proBatch")
 \pagebreak
 
 # References
-
-[1] O. T. Schubert, H. L. Röst, B. C. Collins, G.Rosenberger, and R.
-Aebersold. «Quantitative proteomics: challenges and opportunities in
-basic and applied research». Nature Protocols 12:7 (2017), pp.
-1289–1294.
-
-[2] E. G. Williams, Y. Wu, P. Jha et al. «Systems proteomics of liver
-mitochondria function». Science 352:6291 (2016), aad0189.
-
-[3] Y. Liu, A. Buil, B. C. Collins et al. «Quantitative variability of
-342 plasma proteins in a human twin population». Molecular Systems
-Biology 11:2 (2015), pp. 786–786.
-
-[4] H. L. Röst, G. Rosenberger, P. Navarro et al. «OpenSWATH enables
-automated, targeted analysis of data-independent acquisition MS data.»
-Nature biotechnology 32:3 (2014), pp. 219–23.
-
-[5] P. G. Pedrioli, «Trans-Proteomic Pipeline: A Pipeline for Proteomic
-Analysis.» Methods in Molecular Biology Proteome Bioinformatics, May
-2009, pp. 213–238.
-
-[6] G. Rosenberger et al. «Statistical control of peptide and protein
-error rates in large-scale targeted data-independent acquisition
-analysis.» Nature Methods 14:9 (2017), pp. 921–927.
-
-[7] P. R. Bushel. pvca: Principal Variance Component Analysis (PVCA).
-Package version 1.18.0. 2013.
-
-[8] Y. V. Karpievitch, A. R. Dabney, and R. D. Smith. «Normalization and
-missing value imputation for label-free LC-MS analysis». BMC
-Bioinformatics 13:Suppl 16 (2012), S5.
-
-[9] S. Tyanova, T. Temu, P. Sinitcyn et al. «The Perseus computational
-platform for comprehensive analysis of (prote)omics data». Nat Methods
-13:9 (2016), pp. 731–740.
-
-[10] C. Escher, L. Reiter, B. Maclean et al. «Using iRT, a normalized
-retention time for more targeted measurement of peptides». Proteomics
-12:8 (2012), pp. 1111–1121.
-
-[11] W. E. Johnson, C. Li, and A. Rabinovic. «Adjusting batch effects in
-microarray expression data using empirical Bayes methods».
-Biostatistics 8:1 (2007), pp. 118–127.
