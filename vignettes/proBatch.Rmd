@@ -759,10 +759,22 @@ match each principal component to the sources of variation and weighs
 the variance of each covariate by the eigenvalue of the PC [7]. Thus,
 the resulting value reflects the variance explained by that covariate.
 
-**NB:** PVCA calculation is a computationally demanding procedure. For a
-data matrix of several hundred samples and several thousands of peptides
-it can easily take several hours. So it is generally a good idea to run
-this analysis as a stand-alone script on a powerful machine.
+The default `model = "random"` uses `pvca::pvcaBatchAssess()`, including
+random main effects and all pairwise interactions. Use `model = "fixed"`
+in `calculate_PVCA()` or `plot_PVCA()` for additive categorical linear models
+on the retained components. The fixed model centers features on the supplied
+measurement scale without additional normalization. Set `interactions = TRUE`
+to add pairwise fixed interactions.
+
+Fixed-model shares use sequential (Type I) sums of squares. Their order is
+declared by `term_order`, which defaults to `factors_for_PVCA` for calculation,
+or technical factors followed by biological factors for plotting. In an
+unbalanced design this order affects how shared variation is attributed;
+use the same declared order when comparing corrections. Balanced crossed
+designs give order-independent main-effect shares. `variance_threshold = 0`
+keeps small and zero shares as separate rows. Fixed and random shares estimate
+different quantities, and installed `pvca` versions may preprocess input
+differently.
 
 ```{r plot_PVCA, fig.show='hold', fig.width=4, fig.height=4}
 plot_PVCA(

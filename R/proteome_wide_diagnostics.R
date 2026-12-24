@@ -855,12 +855,200 @@ plot_heatmap_generic.ProBatchFeatures <- function(
 plot_heatmap_generic <-
     function(data_matrix, ...) UseMethod("plot_heatmap_generic")
 
+# Fixed PVCA shares use sequential (Type I) sums of squares. One design
+# decomposition fits all retained components without rebuilding each model.
+.pb_pvca_fixed <- function(
+    data_matrix,
+    sample_annotation,
+    factors,
+    pca_threshold,
+    interactions,
+    term_order
+) {
+    if (
+        !is.numeric(pca_threshold) ||
+            length(pca_threshold) != 1L ||
+            !is.finite(pca_threshold) ||
+            pca_threshold <= 0 ||
+            pca_threshold > 1
+    ) {
+        stop("pca_threshold must be a finite number in (0, 1].")
+    }
+    if (is.null(term_order)) {
+        term_order <- factors
+    }
+    if (
+        !is.character(term_order) ||
+            anyNA(term_order) ||
+            anyDuplicated(term_order) ||
+            !setequal(term_order, factors)
+    ) {
+        stop("term_order must be a permutation of the retained PVCA factors.")
+    }
+    design_data <- sample_annotation[term_order]
+    if (anyNA(design_data)) {
+        stop("Fixed PVCA requires non-missing factor annotations.")
+    }
+    design_data[] <- lapply(design_data, factor)
+    # Internal names keep arbitrary annotation names out of formula parsing.
+    names(design_data) <- paste0("f", seq_along(term_order))
+    model_terms <- stats::terms(
+        if (interactions) ~ .^2 else ~.,
+        data = design_data
+    )
+    design <- stats::model.matrix(model_terms, design_data)
+    labels <- vapply(
+        strsplit(attr(model_terms, "term.labels"), ":", fixed = TRUE),
+        function(x) {
+            paste(term_order[match(x, names(design_data))], collapse = ":")
+        },
+        character(1)
+    )
+
+    if (
+        !is.matrix(data_matrix) ||
+            !is.numeric(data_matrix) ||
+            nrow(data_matrix) < 2L ||
+            ncol(data_matrix) < 2L ||
+            any(!is.finite(data_matrix))
+    ) {
+        stop(
+            "Fixed PVCA requires a finite numeric matrix with at least two features and two samples."
+        )
+    }
+    centered <- data_matrix - rowMeans(data_matrix)
+    if (any(matrixStats::colVars(centered) <= 0)) {
+        stop(
+            "Fixed PVCA requires nonzero variance in every centered sample column."
+        )
+    }
+    eig <- eigen(stats::cor(centered), symmetric = TRUE)
+    positive <- eig$values >
+        max(eig$values) * ncol(data_matrix) * .Machine$double.eps
+    values <- eig$values[positive]
+    cumulative <- cumsum(values) / sum(values)
+    n_components <- min(
+        length(values),
+        max(
+            3L,
+            which(cumulative >= min(pca_threshold, tail(cumulative, 1L)))[1L]
+        )
+    )
+    retained <- seq_len(n_components)
+    fit <- stats::lm.fit(design, eig$vectors[, retained, drop = FALSE])
+    estimable <- seq_len(fit$rank)
+    assignment <- attr(design, "assign")[fit$qr$pivot[estimable]]
+    term_effects <- estimable[assignment != 0L]
+    term_ss <- rowsum(
+        as.matrix(fit$effects)[term_effects, , drop = FALSE]^2,
+        assignment[assignment != 0L],
+        reorder = FALSE
+    )
+    sum_squares <- matrix(0, nrow = length(labels) + 1L, ncol = n_components)
+    sum_squares[as.integer(rownames(term_ss)), ] <- term_ss
+    sum_squares[nrow(sum_squares), ] <- colSums(as.matrix(fit$residuals)^2)
+    totals <- colSums(sum_squares)
+    if (any(totals <= .Machine$double.eps)) {
+        stop(
+            "Fixed PVCA cannot partition a retained component with no sample variation."
+        )
+    }
+    shares <- sweep(sum_squares, 2L, totals, "/")
+    list(
+        dat = as.vector(shares %*% (values[retained] / sum(values[retained]))),
+        label = c(labels, "resid")
+    )
+}
+
+.pb_pvca_random <- function(
+    data_matrix,
+    sample_annotation,
+    factors_for_PVCA,
+    pca_threshold
+) {
+    covrts.annodf <- AnnotatedDataFrame(data = sample_annotation)
+    expr_set <- ExpressionSet(
+        assayData = data_matrix,
+        phenoData = covrts.annodf
+    )
+    tryCatch(
+        pvcaBatchAssess(expr_set, factors_for_PVCA, threshold = pca_threshold),
+        error = function(e) {
+            msg <- conditionMessage(e)
+            if (
+                !grepl("minDataPointsPerStratum", msg, fixed = TRUE) &&
+                    !grepl(
+                        "too small for reliable estimation",
+                        msg,
+                        fixed = TRUE
+                    )
+            ) {
+                stop(e)
+            }
+            # Pad rows for tiny matrices to satisfy vsn2's
+            # minimum data requirement.
+            pad_target <- max(nrow(data_matrix) * 2L, 50L)
+            for (i in seq_len(3L)) {
+                idx <- rep(seq_len(nrow(data_matrix)), length.out = pad_target)
+                padded_matrix <- data_matrix[idx, , drop = FALSE]
+                if (!is.null(rownames(padded_matrix))) {
+                    rownames(padded_matrix) <-
+                        make.unique(rownames(padded_matrix))
+                }
+                expr_set_pad <- ExpressionSet(
+                    assayData = padded_matrix,
+                    phenoData = covrts.annodf
+                )
+                res <- tryCatch(
+                    pvcaBatchAssess(
+                        expr_set_pad,
+                        factors_for_PVCA,
+                        threshold = pca_threshold
+                    ),
+                    error = function(err) err
+                )
+                if (!inherits(res, "error")) {
+                    return(res)
+                }
+                msg <- conditionMessage(res)
+                if (
+                    !grepl("minDataPointsPerStratum", msg, fixed = TRUE) &&
+                        !grepl(
+                            "too small for reliable estimation",
+                            msg,
+                            fixed = TRUE
+                        )
+                ) {
+                    stop(res)
+                }
+                pad_target <- pad_target * 2L
+            }
+            stop(e)
+        }
+    )
+}
+
 #' Calculate variance distribution by variable
 #' @md
 #'
 #' @inheritParams proBatch
 #' @param factors_for_PVCA vector of factors from \code{sample_annotation}, that
-#'   are used in PVCA analysis
+#'   are used in PVCA analysis. Columns with fewer than two observed non-missing
+#'   levels are omitted.
+#' @param model `"random"` (default) delegates to `pvca::pvcaBatchAssess()`,
+#'   preserving its preprocessing and random main effects and all pairwise
+#'   interactions. `"fixed"` fits categorical fixed effects to retained
+#'   components, with additive main effects by default.
+#' @param interactions For `model = "fixed"`, one logical value; `TRUE` adds
+#'   all pairwise interactions after the main effects. Defaults to `FALSE`.
+#'   This argument does not control the random backend's interactions;
+#'   requesting `TRUE` with `model = "random"` is an error.
+#' @param term_order For `model = "fixed"`, an optional permutation of the
+#'   retained factor names specifying sequential (Type I) sums-of-squares
+#'   order. `NULL` uses `factors_for_PVCA` order. In unbalanced or confounded
+#'   designs, earlier terms receive shared variation; balanced crossed designs
+#'   give order-independent main-effect shares. Pairwise terms, when requested,
+#'   follow main effects in formula order. Not supported for the random model.
 #' @param pca_threshold the percentile value of the minimum amount of the
 #'   variabilities that the selected principal components need to explain
 #' @param variance_threshold the percentile value of weight each of the factors
@@ -873,6 +1061,21 @@ plot_heatmap_generic <-
 #' @param ... For `ProBatchFeatures` input, additional per-assay arguments
 #'   forwarded to `calculate_PVCA.default()`. Unmatched arguments captured by
 #'   the default method's own `...` are currently ignored.
+#'
+#' @details
+#' The fixed model uses the supplied measurement scale without additional
+#' normalization: it centers each feature, decomposes the sample correlation
+#' matrix, and retains leading components reaching `pca_threshold` in `(0, 1]`,
+#' with at least three components when that many have positive eigenvalues.
+#' All declared annotations are treated as categorical. Each component's term
+#' and residual sums of squares are divided by their total and averaged using
+#' the retained eigenvalues as weights, so the returned shares sum to one.
+#' Fully aliased terms have zero incremental share in the declared order.
+#' Missing annotations in retained factors, nonfinite measurements after missing-value
+#' handling, undefined sample correlations, or retained components without
+#' sample variation cause an error. At least two features and two samples are
+#' required. Fixed and random shares are different estimands; versions of
+#' `pvca` may also preprocess input differently.
 #'
 #' @name calculate_PVCA
 #' @return For matrix input, a data frame of Principal Variance Component
@@ -892,6 +1095,10 @@ plot_heatmap_generic <-
 #'     ),
 #'     pca_threshold = .6, variance_threshold = .01, fill_the_missing = -1
 #' )
+#' fixed_pvca <- calculate_PVCA(matrix_test, example_sample_annotation,
+#'     factors_for_PVCA = c("MS_batch", "Diet"), model = "fixed",
+#'     term_order = c("MS_batch", "Diet"), variance_threshold = 0
+#' )
 calculate_PVCA.default <- function(
     data_matrix,
     sample_annotation,
@@ -907,8 +1114,22 @@ calculate_PVCA.default <- function(
     pca_threshold = .6,
     variance_threshold = .01,
     fill_the_missing = -1,
+    model = c("random", "fixed"),
+    interactions = FALSE,
+    term_order = NULL,
     ...
 ) {
+    model <- match.arg(model)
+    if (
+        !is.logical(interactions) ||
+            length(interactions) != 1L ||
+            is.na(interactions)
+    ) {
+        stop("interactions must be one non-missing logical value.")
+    }
+    if (model == "random" && (interactions || !is.null(term_order))) {
+        stop("interactions and term_order configure only model = 'fixed'.")
+    }
     alignment <- .pb_align_matrix_and_annotation(
         data_matrix = data_matrix,
         sample_annotation = sample_annotation,
@@ -966,67 +1187,27 @@ calculate_PVCA.default <- function(
         fill_the_missing = fill_the_missing
     )
 
-    covrts.annodf <- AnnotatedDataFrame(data = sample_annotation)
-    data_matrix <- data_matrix[, rownames(sample_annotation)]
-    expr_set <- ExpressionSet(
-        assayData = data_matrix,
-        phenoData = covrts.annodf
-    )
-    pvcaAssess <- tryCatch(
-        pvcaBatchAssess(expr_set, factors_for_PVCA, threshold = pca_threshold),
-        error = function(e) {
-            msg <- conditionMessage(e)
-            if (
-                !grepl("minDataPointsPerStratum", msg, fixed = TRUE) &&
-                    !grepl(
-                        "too small for reliable estimation",
-                        msg,
-                        fixed = TRUE
-                    )
-            ) {
-                stop(e)
-            }
-            # Pad rows for tiny matrices to satisfy vsn2's
-            # minimum data requirement.
-            pad_target <- max(nrow(data_matrix) * 2L, 50L)
-            for (i in seq_len(3L)) {
-                idx <- rep(seq_len(nrow(data_matrix)), length.out = pad_target)
-                padded_matrix <- data_matrix[idx, , drop = FALSE]
-                if (!is.null(rownames(padded_matrix))) {
-                    rownames(padded_matrix) <-
-                        make.unique(rownames(padded_matrix))
-                }
-                expr_set_pad <- ExpressionSet(
-                    assayData = padded_matrix,
-                    phenoData = covrts.annodf
-                )
-                res <- tryCatch(
-                    pvcaBatchAssess(
-                        expr_set_pad,
-                        factors_for_PVCA,
-                        threshold = pca_threshold
-                    ),
-                    error = function(err) err
-                )
-                if (!inherits(res, "error")) {
-                    return(res)
-                }
-                msg <- conditionMessage(res)
-                if (
-                    !grepl("minDataPointsPerStratum", msg, fixed = TRUE) &&
-                        !grepl(
-                            "too small for reliable estimation",
-                            msg,
-                            fixed = TRUE
-                        )
-                ) {
-                    stop(res)
-                }
-                pad_target <- pad_target * 2L
-            }
-            stop(e)
-        }
-    )
+    # Both backends index samples positionally, so restrict the matrix to the
+    # annotated samples that alignment kept, in annotation order.
+    data_matrix <- data_matrix[, rownames(sample_annotation), drop = FALSE]
+
+    pvcaAssess <- if (model == "fixed") {
+        .pb_pvca_fixed(
+            data_matrix,
+            sample_annotation,
+            factors_for_PVCA,
+            pca_threshold,
+            interactions,
+            term_order
+        )
+    } else {
+        .pb_pvca_random(
+            data_matrix,
+            sample_annotation,
+            factors_for_PVCA,
+            pca_threshold
+        )
+    }
     pvcaAssess_df <- data.frame(
         weights = as.vector(pvcaAssess$dat),
         label = pvcaAssess$label,
@@ -1116,6 +1297,10 @@ calculate_PVCA <- function(data_matrix, ...) UseMethod("calculate_PVCA")
 #' @md
 #'
 #' @inheritParams proBatch
+#' @inheritParams calculate_PVCA
+#' @param term_order For the fixed model, an optional permutation of retained
+#'   factor names controlling sequential sums of squares. `NULL` uses
+#'   `technical_factors` followed by `biological_factors`. See `calculate_PVCA()`.
 #' @param technical_factors vector \code{sample_annotation} column names that
 #' are technical covariates
 #' @param biological_factors vector \code{sample_annotation} column names, that
@@ -1129,7 +1314,7 @@ calculate_PVCA <- function(data_matrix, ...) UseMethod("calculate_PVCA")
 #'  covariates needs to explain (the rest will be lumped together)
 #' @param fill_the_missing numeric value determining how  missing values
 #' should be substituted. If \code{NULL}, features with missing values are
-#' excluded. If \code{NULL}, features with missing values are excluded.
+#' excluded.
 #' @param data_matrix Input object: matrix-like data or a
 #'   `ProBatchFeatures` instance.
 #' @param pbf_name Assay name(s) used when `data_matrix`
@@ -1151,8 +1336,9 @@ calculate_PVCA <- function(data_matrix, ...) UseMethod("calculate_PVCA")
 #'   in a stacked PVCA plot.
 #' @param path_to_save_results optional directory where aggregated PVCA results
 #'   are written as CSV.
-#' @param ... Additional arguments passed to lower-level methods. The default
-#'   method accepts `add_values = TRUE` to annotate bars with rounded weights.
+#' @param ... For `ProBatchFeatures`, arguments forwarded to each assay's
+#'   default method. The default method accepts `add_values = TRUE` to annotate
+#'   bars with rounded weights; other unmatched arguments are ignored.
 #' @param base_size base size of the text in the plot
 #'
 #' @name plot_PVCA
@@ -1202,6 +1388,9 @@ plot_PVCA.default <- function(
     theme = "classic",
     base_size = 15,
     path_to_save_results = NULL,
+    model = c("random", "fixed"),
+    interactions = FALSE,
+    term_order = NULL,
     ...
 ) {
     dots <- list(...)
@@ -1221,7 +1410,10 @@ plot_PVCA.default <- function(
         fill_the_missing = fill_the_missing,
         pca_threshold = pca_threshold,
         variance_threshold = variance_threshold,
-        path_to_save_results = path_to_save_results
+        path_to_save_results = path_to_save_results,
+        model = match.arg(model),
+        interactions = interactions,
+        term_order = term_order
     )
 
     plot_args <- list(
@@ -1443,6 +1635,10 @@ plot_PVCA <- function(data_matrix, ...) UseMethod("plot_PVCA")
 #' @md
 #'
 #' @inheritParams proBatch
+#' @inheritParams calculate_PVCA
+#' @param term_order For the fixed model, an optional permutation of retained
+#'   factor names controlling sequential sums of squares. `NULL` uses
+#'   `technical_factors` followed by `biological_factors`. See `calculate_PVCA()`.
 #' @param technical_factors vector \code{sample_annotation} column names that
 #' are technical covariates
 #' @param biological_factors vector \code{sample_annotation} column names, that
@@ -1453,7 +1649,7 @@ plot_PVCA <- function(data_matrix, ...) UseMethod("plot_PVCA")
 #'  covariates needs to explain (the rest will be lumped together)
 #' @param fill_the_missing numeric value determining how  missing values
 #' should be substituted. If \code{NULL}, features with missing values are
-#' excluded. If \code{NULL}, features with missing values are excluded.
+#' excluded.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param path_to_save_results optional directory where aggregated PVCA results
@@ -1496,6 +1692,9 @@ prepare_PVCA_df.default <- function(
     pca_threshold = .6,
     variance_threshold = .01,
     path_to_save_results = NULL,
+    model = c("random", "fixed"),
+    interactions = FALSE,
+    term_order = NULL,
     ...
 ) {
     factors_for_PVCA <- c(technical_factors, biological_factors)
@@ -1508,7 +1707,11 @@ prepare_PVCA_df.default <- function(
         factors_for_PVCA = factors_for_PVCA,
         pca_threshold = pca_threshold,
         variance_threshold = variance_threshold,
-        fill_the_missing = fill_the_missing
+        fill_the_missing = fill_the_missing,
+        model = match.arg(model),
+        interactions = interactions,
+        term_order = term_order,
+        ...
     )
 
     pvca_res <- pvca_res %>%
