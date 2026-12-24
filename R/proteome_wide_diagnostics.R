@@ -13,28 +13,40 @@
 #' missing values are excluded.
 #' @param ... other parameters of \code{plotDendroAndColors} from
 #' \code{WGCNA} package
-#' @param return_ggplot logical; when \code{TRUE}, the dendrogram is returned
-#'   as a `ggplot` object. Used internally to capture plots for multi-assay
-#'   workflows. Defaults to \code{FALSE} for the default method.
+#' @param return_ggplot logical; when \code{TRUE}, the dendrogram is captured
+#'   as a `ggplot` object, which requires the `ggplotify` package; its title is
+#'   then drawn as the ggplot title. When \code{FALSE}, the dendrogram is drawn
+#'   with base graphics on the active device. Defaults to \code{FALSE} for the
+#'   default method; the `ProBatchFeatures` method uses \code{TRUE} unless
+#'   \code{return_ggplot = FALSE} is passed through \code{...}.
 #' @param return_gridExtra logical; when plotting multiple assays from a
 #'   `ProBatchFeatures` object, returning \code{TRUE} provides a list with the
 #'   arranged grob and individual plots (see `gridExtra::arrangeGrob`).
-#'   Ignored by the default method.
+#'   Requires captured `ggplot` output: with base graphics and several assays,
+#'   \code{TRUE} is an error. Ignored by the default method.
 #' @param plot_ncol optional integer controlling the number of columns when
-#'   arranging multiple assays. Ignored by the default method.
+#'   arranging multiple assays. Requires captured `ggplot` output: with base
+#'   graphics and several assays, a non-\code{NULL} value is an error. Ignored
+#'   by the default method.
 #' @param data_matrix Input object: matrix-like data or a
 #'   `ProBatchFeatures` instance.
 #' @param pbf_name Assay name(s) used when `data_matrix` is a
 #'   `ProBatchFeatures`.
+#' @param color_key logical; draw a key of the color bars to the right of the
+#'   dendrogram. Columns with more than 20 distinct values are left out.
 #'
 #' @name plot_hierarchical_clustering
 #'
-#' @return For the default method, either `NULL` (when relying on base
-#'   graphics) or a `ggplot` object when `return_ggplot = TRUE`. The
-#'   `ProBatchFeatures` method returns a single `ggplot` (for one assay) or an
-#'   arranged grob/`ggplot` collection when multiple assays are plotted; if
-#'   `ggplotify` is unavailable, a list of per-assay
-#'   results is returned invisibly.
+#' @return For the default method, a `ggplot` object when
+#'   `return_ggplot = TRUE`; otherwise the dendrogram is drawn with base
+#'   graphics and the value of [WGCNA::plotDendroAndColors()] is returned
+#'   invisibly. The `ProBatchFeatures` method returns the single-assay result
+#'   for one assay. Several captured assays are arranged and returned
+#'   invisibly; with `return_gridExtra = TRUE`, an invisible list containing
+#'   the arranged `grob` and named per-assay `plots` is returned. With base
+#'   graphics, including when `ggplotify` is unavailable, each assay is drawn
+#'   on its own page of the active device, and an invisible list of per-assay
+#'   results is returned, named and ordered by assay.
 #' @examples
 #' # Load necessary datasets
 #' data(
@@ -82,7 +94,8 @@ plot_hierarchical_clustering.default <- function(
     units = c("cm", "in", "mm"),
     plot_title = NULL,
     return_ggplot = FALSE,
-    ...
+    ...,
+    color_key = TRUE
 ) {
     dots <- list(...)
     alignment <- .pb_align_matrix_and_annotation(
@@ -134,6 +147,7 @@ plot_hierarchical_clustering.default <- function(
             sample_id_col
         )
     }
+    key <- if (color_key) .pb_color_key_grob(color_df, sample_annotation)
 
     device <- .pb_open_graphics_device(
         filename = filename,
@@ -169,12 +183,31 @@ plot_hierarchical_clustering.default <- function(
     }
 
     if (capture_as_ggplot) {
+        # The base-graphics capture clips the top of multi-line titles, so
+        # ggplot draws the title and the dendrogram keeps a one-line top
+        # margin (WGCNA's default `marAll` is c(1, 5, 3, 1)).
+        capture_title <- .pb_collapsed_plot_title(plot_title)
+        capture_call <- plot_call
+        if (!is.null(capture_title)) {
+            capture_call["main"] <- list(NULL)
+            if (!"marAll" %in% names(dots)) {
+                capture_call$marAll <- c(1, 5, 1, 1)
+            }
+        }
         plot_fun <- function() {
             oldpar <- graphics::par(no.readonly = TRUE)
             on.exit(graphics::par(oldpar), add = TRUE)
-            do.call(plotDendroAndColors, plot_call)
+            do.call(plotDendroAndColors, capture_call)
         }
         gg <- ggplotify::as.ggplot(plot_fun)
+        if (!is.null(capture_title)) {
+            gg <- gg +
+                ggtitle(capture_title) +
+                theme(plot.title = element_text(face = "bold", hjust = 0.5))
+        }
+        if (!is.null(key)) {
+            gg <- gg + guides(color_key = guide_custom(key))
+        }
 
         if (isTRUE(device$opened)) {
             # draw ggplot without using print() to satisfy
@@ -186,7 +219,19 @@ plot_hierarchical_clustering.default <- function(
         return(gg)
     }
 
-    do.call(plotDendroAndColors, plot_call)
+    if (is.null(key)) {
+        return(do.call(plotDendroAndColors, plot_call))
+    }
+    oldpar <- graphics::par(oma = graphics::par("oma") + c(0, 0, 0, 7))
+    on.exit(graphics::par(oldpar), add = TRUE, after = FALSE)
+    result <- do.call(plotDendroAndColors, plot_call)
+    key_position <- grid::viewport(
+        x = 1,
+        width = grid::grobWidth(key),
+        just = "right"
+    )
+    grid.draw(grobTree(key, vp = key_position))
+    invisible(result)
 }
 
 #' @rdname plot_hierarchical_clustering
@@ -203,12 +248,22 @@ plot_hierarchical_clustering.ProBatchFeatures <- function(
     ...
 ) {
     object <- data_matrix
+    dots <- list(...)
+    if (!"return_ggplot" %in% names(dots)) {
+        dots$return_ggplot <- TRUE
+    }
+    # Without a ggplot capture, plotDendroAndColors() draws every assay on its
+    # own page of the active device, so the dendrograms cannot be arranged and
+    # a title shared by the arrangement would never be drawn.
+    capture <- isTRUE(dots$return_ggplot) &&
+        requireNamespace("ggplotify", quietly = TRUE)
     prep <- .pb_prepare_multi_assay(
         object = object,
         pbf_name = pbf_name,
-        dots = list(...),
+        dots = dots,
         plot_title = plot_title,
-        default_title_fun = function(x) x
+        default_title_fun = function(x) x,
+        allow_shared_title = capture
     )
     assays <- prep$assays
     dots <- prep$dots
@@ -216,6 +271,20 @@ plot_hierarchical_clustering.ProBatchFeatures <- function(
     split_arg <- prep$split_arg
     titles <- prep$titles
     shared_title <- prep$shared_title
+
+    if (
+        !capture &&
+            length(assays) > 1L &&
+            (isTRUE(return_gridExtra) || !is.null(plot_ncol))
+    ) {
+        stop(
+            "`plot_ncol` and `return_gridExtra = TRUE` arrange dendrograms ",
+            "captured as ggplot objects, which requires ",
+            "`return_ggplot = TRUE` and the 'ggplotify' package. ",
+            "Base graphics draw each assay on its own page.",
+            call. = FALSE
+        )
+    }
 
     default_sample_annotation <- .pb_default_sample_annotation(
         object = object,
@@ -235,9 +304,6 @@ plot_hierarchical_clustering.ProBatchFeatures <- function(
         }
 
         call_args <- .pb_per_assay_dots(dots, filename_list, i)
-        if (!"return_ggplot" %in% names(call_args)) {
-            call_args$return_ggplot <- TRUE
-        }
 
         call_args <- c(
             list(
@@ -249,18 +315,21 @@ plot_hierarchical_clustering.ProBatchFeatures <- function(
             call_args
         )
 
-        plot_list[[i]] <- do.call(
+        # Single-bracket assignment keeps the element when a result is NULL.
+        plot_list[i] <- list(do.call(
             plot_hierarchical_clustering.default,
             call_args
-        )
+        ))
+    }
+
+    if (!capture) {
+        if (length(plot_list) == 1L) {
+            return(invisible(plot_list[[1L]]))
+        }
+        return(invisible(plot_list))
     }
 
     plot_list <- .pb_attach_shared_title(plot_list, shared_title)
-
-    has_plots <- vapply(plot_list, function(x) !is.null(x), logical(1))
-    if (!any(has_plots)) {
-        return(invisible(plot_list))
-    }
 
     .pb_arrange_plot_list(
         plot_list,
@@ -2757,7 +2826,6 @@ plot_PCA.default <- function(
         )
     )
 
-    # Pass theme_name = NULL so we apply theme with base_size after.
     gg <- .pb_create_embedding_ggplot(
         embedding_matrix = embedding_matrix,
         sample_ids = sample_ids,
@@ -2770,11 +2838,9 @@ plot_PCA.default <- function(
         point_alpha = point_alpha,
         plot_title = plot_title,
         axis_labels = axis_labels,
-        theme_name = theme_name
+        theme_name = theme_name,
+        base_size = base_size
     )
-    if (!is.null(theme_name) && theme_name == "classic") {
-        gg <- gg + theme_classic(base_size = base_size)
-    }
 
     # Add the title
     if (!is.null(plot_title)) {
@@ -3916,7 +3982,7 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
         ))
     }
 
-    plot <- .pb_create_embedding_ggplot(
+    .pb_create_embedding_ggplot(
         embedding_matrix = embedding_matrix,
         sample_ids = sample_ids,
         sample_annotation = sample_annotation,
@@ -3928,12 +3994,9 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
         point_alpha = point_alpha,
         plot_title = plot_title,
         axis_labels = axis_labels,
-        theme_name = theme_name
+        theme_name = theme_name,
+        base_size = base_size
     )
-    if (!is.null(theme_name) && identical(theme_name, "classic")) {
-        plot <- plot + theme_classic(base_size = base_size)
-    }
-    plot
 }
 
 .pb_embedding_plot_data <- function(
@@ -3990,7 +4053,8 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     point_alpha,
     plot_title,
     axis_labels,
-    theme_name
+    theme_name,
+    base_size
 ) {
     plot_data <- .pb_embedding_plot_data(
         embedding_matrix,
@@ -4062,13 +4126,6 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
             )
     }
 
-    title_to_use <- if (is.null(plot_title)) axis_labels$title else plot_title
-    if (!is.null(title_to_use) && nzchar(title_to_use)) {
-        gg <- gg +
-            ggtitle(title_to_use) +
-            theme(plot.title = element_text(face = "bold", hjust = 0.5))
-    }
-
     scheme_to_use <- color_scheme
     if (
         is.list(scheme_to_use) &&
@@ -4089,12 +4146,20 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     )
 
     if (!is.null(theme_name) && theme_name == "classic") {
-        gg <- gg + theme_classic()
+        gg <- gg + theme_classic(base_size = base_size)
     } else {
         message(
             "plotting with default ggplot theme, only theme = 'classic'
             implemented"
         )
+    }
+
+    # A complete theme replaces earlier theme settings, so the title is last.
+    title_to_use <- if (is.null(plot_title)) axis_labels$title else plot_title
+    if (!is.null(title_to_use) && nzchar(title_to_use)) {
+        gg <- gg +
+            ggtitle(title_to_use) +
+            theme(plot.title = element_text(face = "bold", hjust = 0.5))
     }
 
     gg

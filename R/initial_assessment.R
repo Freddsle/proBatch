@@ -26,18 +26,36 @@
     gg + theme_dark(base_size = base_size)
 }
 
+.pb_validate_label_samples <- function(label_samples) {
+    if (
+        !is.logical(label_samples) ||
+            length(label_samples) != 1L ||
+            is.na(label_samples)
+    ) {
+        stop("`label_samples` must be TRUE or FALSE.", call. = FALSE)
+    }
+    invisible(label_samples)
+}
+
 .pb_finalize_initial_assessment_plot <- function(
     gg,
     order_values,
     ylimits = NULL,
     rotate_x = FALSE,
     color_by_batch = FALSE,
-    is_factor = FALSE
+    is_factor = FALSE,
+    label_samples = TRUE
 ) {
     if (!is.null(ylimits)) {
         gg <- gg + coord_cartesian(ylim = ylimits)
     }
-    if (isTRUE(rotate_x)) {
+    if (!isTRUE(label_samples)) {
+        gg <- gg +
+            theme(
+                axis.text.x = element_blank(),
+                axis.ticks.x = element_blank()
+            )
+    } else if (isTRUE(rotate_x)) {
         gg <- gg +
             theme(
                 axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5)
@@ -127,7 +145,8 @@
     units,
     width,
     height,
-    filename
+    filename,
+    label_samples = TRUE
 ) {
     gg <- .pb_apply_initial_assessment_theme(
         gg = gg,
@@ -140,7 +159,8 @@
         ylimits = ylimits,
         rotate_x = !is.numeric(order_values),
         color_by_batch = color_by_batch,
-        is_factor = is_factor
+        is_factor = is_factor,
+        label_samples = label_samples
     )
     units <- match.arg(units, choices = c("cm", "in", "mm"))
     save_ggplot(filename, units, width, height, gg)
@@ -169,9 +189,11 @@ plot_sample_mean.default <- function(
     base_size = 20,
     ylimits = NULL,
     pbf_name = NULL,
+    label_samples = TRUE,
     ...
 ) {
     data_matrix <- x
+    .pb_validate_label_samples(label_samples)
     if (is.null(sample_annotation)) {
         stop("`sample_annotation` must be provided.")
     }
@@ -283,7 +305,8 @@ plot_sample_mean.default <- function(
         units = units,
         width = width,
         height = height,
-        filename = filename
+        filename = filename,
+        label_samples = label_samples
     )
 }
 
@@ -311,9 +334,11 @@ plot_boxplot.default <- function(
     ylimits = NULL,
     outliers = TRUE,
     pbf_name = NULL,
+    label_samples = TRUE,
     ...
 ) {
     df_long <- x
+    .pb_validate_label_samples(label_samples)
     if (is.null(sample_annotation)) {
         stop("`sample_annotation` must be provided.")
     }
@@ -446,7 +471,8 @@ plot_boxplot.default <- function(
         units = units,
         width = width,
         height = height,
-        filename = filename
+        filename = filename,
+        label_samples = label_samples
     )
 }
 
@@ -458,9 +484,11 @@ plot_sample_mean.ProBatchFeatures <- function(
     x,
     pbf_name = NULL,
     plot_title = NULL,
+    label_samples = TRUE,
     ...
 ) {
     object <- x # Use 'x' as per convention
+    .pb_validate_label_samples(label_samples)
 
     assay_name <-
         .pb_resolve_assay_for_input(object = object, pbf_name = pbf_name)
@@ -485,6 +513,7 @@ plot_sample_mean.ProBatchFeatures <- function(
         x = data_matrix,
         sample_annotation = sample_annotation,
         plot_title = title_info$titles[[1L]],
+        label_samples = label_samples,
         ...
     )
 }
@@ -499,6 +528,7 @@ plot_boxplot.ProBatchFeatures <- function(
     plot_title = NULL,
     plot_ncol = NULL,
     return_gridExtra = FALSE,
+    label_samples = TRUE,
     ...
 ) {
     object <- x # Use 'x' as per convention
@@ -506,6 +536,7 @@ plot_boxplot.ProBatchFeatures <- function(
     if (is.null(sample_id_col)) {
         stop("`sample_id_col` must be provided.")
     }
+    .pb_validate_label_samples(label_samples)
     prep <- .pb_prepare_multi_assay(
         object = object,
         pbf_name = pbf_name,
@@ -553,7 +584,8 @@ plot_boxplot.ProBatchFeatures <- function(
                 sample_id_col = sample_id_col,
                 measure_col = "Intensity",
                 plot_title = titles[i],
-                pbf_name = assay_nm
+                pbf_name = assay_nm,
+                label_samples = label_samples
             ),
             call_args
         )
@@ -588,9 +620,15 @@ plot_boxplot.ProBatchFeatures <- function(
 #' @param ylimits Optional y-axis range for comparing plots side by side.
 #' @param outliers Logical; keep boxplot outliers when `TRUE` (the default) or
 #'   hide them when `FALSE`.
+#' @param label_samples Logical; `TRUE` (the default) keeps the x-axis tick
+#'   labels, for example one label per sample when `order_col` holds sample
+#'   names. `FALSE` removes the x-axis tick labels and tick marks but keeps
+#'   the axis title, which helps when many samples make the labels overlap.
+#'   The `ProBatchFeatures` methods apply it to every selected assay.
 #' @param theme_name Name of the ggplot theme to apply to the resulting plot.
-#' @param x Input supplied to the generics: a matrix, long data frame, or
-#'   `ProBatchFeatures` object.
+#' @param x Input supplied to the generics: a feature-by-sample matrix for
+#'   `plot_sample_mean()`, a long data frame for `plot_boxplot()`, or a
+#'   `ProBatchFeatures` object for either.
 #' @param pbf_name Assay name used by `plot_sample_mean()` or one or more assay
 #'   names used by `plot_boxplot()` when `x` is a `ProBatchFeatures` object.
 #' @param plot_ncol Number of columns when arranging multiple assay plots.

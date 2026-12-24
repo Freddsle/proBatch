@@ -37,6 +37,264 @@ test_that("hierarchical_clustering", {
     expect_identical(hiearchical$mar[[4]], 1)
 })
 
+test_that("captured dendrograms draw their title with ggplot", {
+    skip_if_not_installed("ggplotify")
+    pb_test_load_example_data()
+
+    base_calls <- list()
+    local_mocked_bindings(
+        plotDendroAndColors = function(...) {
+            base_calls[[length(base_calls) + 1L]] <<- list(...)
+            graphics::plot.new()
+            invisible(NULL)
+        }
+    )
+
+    gg <- suppressWarnings(plot_hierarchical_clustering(
+        example_proteome_matrix[1:10, ],
+        sample_annotation = example_sample_annotation,
+        factors_to_plot = "MS_batch",
+        plot_title = "First line\nSecond line",
+        return_ggplot = TRUE
+    ))
+
+    expect_s3_class(gg, "ggplot")
+    expect_identical(gg$labels$title, "First line\nSecond line")
+    expect_gte(length(base_calls), 1L)
+    for (call in base_calls) {
+        expect_true("main" %in% names(call))
+        expect_null(call$main)
+        expect_identical(call$marAll, c(1, 5, 1, 1))
+    }
+})
+
+test_that("dendrogram color keys show the drawn colors", {
+    annotation <- data.frame(
+        FullRunName = paste0("S", 1:21),
+        Lab = c(NA, rep(c("b", "a"), 10L)),
+        run = paste0("r", 1:21)
+    )
+    color_df <- data.frame(
+        Lab = c("white", rep(c("blue", "red"), 10L)),
+        run = rainbow(21L)
+    )
+    leaves <- function(grob) {
+        if (!length(grob$children)) {
+            return(list(grob))
+        }
+        do.call(c, lapply(unname(grob$children), leaves))
+    }
+    parts <- leaves(.pb_color_key_grob(color_df, annotation))
+    labels <- Filter(function(grob) inherits(grob, "text"), parts)
+    swatches <- Filter(function(grob) isTRUE(grob$pch == 22), parts)
+
+    # `run` has more than 20 values.
+    expect_identical(
+        vapply(labels, function(grob) deparse(grob$label), character(1)),
+        c('bold("Lab")', '"a"', '"b"')
+    )
+    expect_identical(
+        vapply(swatches, function(grob) grob$gp$fill, character(1)),
+        c("red", "blue")
+    )
+    expect_null(.pb_color_key_grob(color_df["run"], annotation))
+})
+
+test_that("dendrograms draw the color key unless it is disabled", {
+    pbf <- pb_test_make_pbf(n_rows = 20, n_cols = 6)
+    keys <- 0L
+    draw_key <- .pb_color_key_grob
+    local_mocked_bindings(
+        .pb_color_key_grob = function(...) {
+            keys <<- keys + 1L
+            draw_key(...)
+        }
+    )
+    grDevices::pdf(NULL)
+    device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(device), add = TRUE)
+    outer_margin <- graphics::par("oma")
+
+    for (return_ggplot in c(FALSE, TRUE)) {
+        for (color_key in c(TRUE, FALSE)) {
+            keys <- 0L
+            suppressWarnings(plot_hierarchical_clustering(
+                pbf,
+                sample_id_col = "FullRunName",
+                factors_to_plot = "MS_batch",
+                return_ggplot = return_ggplot,
+                color_key = color_key
+            ))
+            expect_identical(keys, as.integer(color_key))
+        }
+    }
+    expect_identical(graphics::par("oma"), outer_margin)
+})
+
+test_that("embedding plots share one title style", {
+    embedding <- matrix(
+        c(1, 2, 3, 4),
+        ncol = 2L,
+        dimnames = list(c("S1", "S2"), NULL)
+    )
+    annotation <- data.frame(
+        FullRunName = c("S1", "S2"),
+        MS_batch = c("a", "b")
+    )
+    for (plot_title in list(NULL, "Custom")) {
+        plot <- .pb_render_embedding(
+            embedding_matrix = embedding,
+            sample_ids = rownames(embedding),
+            sample_annotation = annotation,
+            sample_id_col = "FullRunName",
+            color_by = "MS_batch",
+            shape_by = NULL,
+            color_scheme = c(a = "red", b = "blue"),
+            point_size = 3,
+            point_alpha = 1,
+            plot_title = plot_title,
+            axis_labels = list(title = "Default", x = "x", y = "y"),
+            use_plotlyrender = FALSE,
+            theme_name = "classic",
+            base_size = 8,
+            plotly_param = list()
+        )
+        title <- ggplot2::calc_element("plot.title", plot$theme)
+        expect_identical(
+            plot$labels$title,
+            if (is.null(plot_title)) "Default" else plot_title
+        )
+        expect_identical(title$face, "bold")
+        expect_equal(title$hjust, 0.5)
+        expect_equal(ggplot2::calc_element("text", plot$theme)$size, 8)
+    }
+})
+
+test_that("ProBatchFeatures dendrograms without capture draw one page per assay", {
+    pbf <- pb_test_make_pbf(n_rows = 20, n_cols = 6, add_log2 = TRUE)
+    assays <- rev(names(pbf))
+    page_dir <- tempfile("hclust-pages-")
+    dir.create(page_dir)
+    on.exit(unlink(page_dir, recursive = TRUE), add = TRUE)
+
+    grDevices::pdf(file.path(page_dir, "page-%03d.pdf"), onefile = FALSE)
+    page_device <- grDevices::dev.cur()
+    on.exit(
+        if (page_device %in% grDevices::dev.list()) {
+            grDevices::dev.off(page_device)
+        },
+        add = TRUE,
+        after = FALSE
+    )
+
+    res <- withVisible(suppressWarnings(plot_hierarchical_clustering(
+        pbf,
+        pbf_name = assays,
+        sample_id_col = "FullRunName",
+        factors_to_plot = "MS_batch",
+        label_samples = FALSE,
+        return_ggplot = FALSE
+    )))
+    active_device <- grDevices::dev.cur()
+    grDevices::dev.off(page_device)
+
+    expect_identical(active_device, page_device)
+    expect_false(res$visible)
+    expect_type(res$value, "list")
+    expect_named(res$value, assays)
+    expect_length(
+        list.files(page_dir, pattern = "^page-[0-9]{3}[.]pdf$"),
+        length(assays)
+    )
+})
+
+test_that("ProBatchFeatures returns one base-graphics dendrogram invisibly", {
+    pbf <- pb_test_make_pbf(n_rows = 20, n_cols = 6)
+    grDevices::pdf(NULL)
+    plot_device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(plot_device), add = TRUE)
+
+    res <- withVisible(suppressWarnings(plot_hierarchical_clustering(
+        pbf,
+        sample_id_col = "FullRunName",
+        factors_to_plot = "MS_batch",
+        return_ggplot = FALSE
+    )))
+    default_res <- suppressWarnings(plot_hierarchical_clustering(
+        pb_assay_matrix(pbf, names(pbf)),
+        sample_annotation = as.data.frame(colData(pbf)),
+        sample_id_col = "FullRunName",
+        factors_to_plot = "MS_batch"
+    ))
+
+    expect_false(res$visible)
+    expect_identical(res$value, default_res)
+})
+
+test_that("ProBatchFeatures base-graphics dendrograms keep complete titles", {
+    pbf <- pb_test_make_pbf(n_rows = 20, n_cols = 6, add_log2 = TRUE)
+    pbf <- suppressWarnings(suppressMessages(pb_transform(
+        pbf,
+        from = "feature::raw",
+        steps = c("medianNorm", "log2"),
+        store_fast_steps = TRUE
+    )))
+    assays <- c("feature::log2_on_raw", "feature::log2_on_medianNorm_on_raw")
+
+    drawn_titles <- character()
+    local_mocked_bindings(
+        plotDendroAndColors = function(...) {
+            drawn_titles <<- c(drawn_titles, unname(list(...)$main))
+            invisible(NULL)
+        }
+    )
+
+    res <- suppressWarnings(plot_hierarchical_clustering(
+        pbf,
+        pbf_name = assays,
+        sample_id_col = "FullRunName",
+        factors_to_plot = "MS_batch",
+        return_ggplot = FALSE
+    ))
+
+    # A captured arrangement would show "feature::log2" once as a shared title.
+    expect_identical(
+        drawn_titles,
+        c("feature::log2-raw", "feature::log2-medianNorm-raw")
+    )
+    expect_named(res, assays)
+    expect_true(all(vapply(res, is.null, logical(1))))
+})
+
+test_that("ProBatchFeatures base-graphics dendrograms reject arrangement early", {
+    pbf <- pb_test_make_pbf(n_rows = 20, n_cols = 6, add_log2 = TRUE)
+    local_mocked_bindings(
+        plotDendroAndColors = function(...) stop("A dendrogram was drawn.")
+    )
+    arrangement_error <- "`plot_ncol` and `return_gridExtra = TRUE` arrange"
+
+    expect_error(
+        plot_hierarchical_clustering(
+            pbf,
+            sample_id_col = "FullRunName",
+            return_ggplot = FALSE,
+            plot_ncol = 2
+        ),
+        arrangement_error,
+        fixed = TRUE
+    )
+    expect_error(
+        plot_hierarchical_clustering(
+            pbf,
+            sample_id_col = "FullRunName",
+            return_ggplot = FALSE,
+            return_gridExtra = TRUE
+        ),
+        arrangement_error,
+        fixed = TRUE
+    )
+})
+
 
 test_that("heatmap_plot", {
     pb_test_load_example_data()

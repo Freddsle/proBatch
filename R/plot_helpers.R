@@ -238,7 +238,8 @@
     plot_title,
     default_title_fun = .pb_default_title,
     set_silent = FALSE,
-    refactor_titles = TRUE
+    refactor_titles = TRUE,
+    allow_shared_title = TRUE
 ) {
     assays <- .pb_assays_to_plot(object, pbf_name)
 
@@ -265,7 +266,8 @@
     if (isTRUE(refactor_titles)) {
         title_info <- .pb_refactor_assay_titles(
             titles = resolved_titles,
-            use_shared_title = is.null(plot_title)
+            use_shared_title = isTRUE(allow_shared_title) &&
+                is.null(plot_title)
         )
     } else {
         title_info <- list(titles = resolved_titles, shared_title = NULL)
@@ -1168,6 +1170,37 @@
         annotation_color_list = annotation_color_list,
         columns_for_cols = columns_for_cols,
         columns_for_rows = columns_for_rows
+    )
+}
+
+# Key for the bars in `color_df`: a title and the values of each annotation
+# column, except for columns with more than 20 values. NULL if none is left.
+.pb_color_key_grob <- function(color_df, sample_annotation) {
+    labels <- list()
+    colors <- character()
+    for (column in names(color_df)) {
+        values <- sample_annotation[[column]]
+        shown <- which(!is.na(values) & !duplicated(values))
+        if (length(shown) > 20L) {
+            next
+        }
+        shown <- shown[order(values[shown])]
+        labels <- c(
+            labels,
+            bquote(bold(.(column))),
+            as.character(values[shown])
+        )
+        colors <- c(colors, NA, color_df[[column]][shown])
+    }
+    if (!length(labels)) {
+        return(NULL)
+    }
+    grid::legendGrob(
+        labels,
+        pch = ifelse(is.na(colors), NA, 22),
+        hgap = 0.5,
+        vgap = 0,
+        gp = grid::gpar(fill = colors, fontsize = 9)
     )
 }
 

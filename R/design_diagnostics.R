@@ -1019,7 +1019,12 @@ detect_outlier_samples <- function(
 #'
 #' @return A list with per-sample assignments, per-batch summaries, and
 #'   suggestions. The object has class \code{"pb_subbatches"}.
+#' @details The function does not adjust for biological covariates, so groups
+#'   such as the Glu and Pyr conditions in [`example_ecoli_data`] can appear as
+#'   sub-batches. Check sub-batches against the biological annotation, or run
+#'   the function separately for each biological group.
 #' @export
+#' @md
 #'
 #' @examples
 #' data("example_ecoli_data", package = "proBatch")

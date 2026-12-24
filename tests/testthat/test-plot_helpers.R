@@ -102,6 +102,37 @@ test_that(".pb_resolve_assays_for_input validates and deduplicates selections", 
     )
 })
 
+test_that(".pb_prepare_multi_assay can keep complete titles", {
+    object <- structure(
+        list(
+            "feature::log2_on_raw" = 1,
+            "feature::log2_on_medianNorm_on_raw" = 2
+        ),
+        class = "ProBatchFeatures"
+    )
+    prepare <- function(...) {
+        proBatch:::`.pb_prepare_multi_assay`(
+            object = object,
+            pbf_name = NULL,
+            dots = list(),
+            plot_title = NULL,
+            default_title_fun = function(x) x,
+            ...
+        )
+    }
+
+    shared <- prepare()
+    expect_identical(shared$shared_title, "feature::log2")
+    expect_identical(unname(shared$titles), c("raw", "medianNorm - raw"))
+
+    complete <- prepare(allow_shared_title = FALSE)
+    expect_null(complete$shared_title)
+    expect_identical(
+        unname(complete$titles),
+        c("feature::log2-raw", "feature::log2-medianNorm-raw")
+    )
+})
+
 test_that(".pb_handle_missing_wrapper preserves diagnostic legacy policies", {
     symmetric <- diag(3)
     dimnames(symmetric) <- list(paste0("f", 1:3), paste0("f", 1:3))

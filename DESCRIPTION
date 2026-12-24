@@ -32,7 +32,7 @@ Imports:
     dplyr,
     data.table,
     ggfortify,
-    ggplot2,
+    ggplot2 (>= 3.5.0),
     graphics,
     grid,
     gridExtra,

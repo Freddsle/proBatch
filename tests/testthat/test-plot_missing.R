@@ -549,8 +549,8 @@ test_that("multiple requested heatmaps remain arranged with one surviving assay"
         add = TRUE
     )
 
-    expect_warning(
-        res <- plot_grouped_NA_heatmap(
+    res <- pb_test_expect_warnings(
+        plot_grouped_NA_heatmap(
             pbf_with_complete,
             pbf_name = c(toy_assay, complete_assay),
             color_by = "Condition",
@@ -559,7 +559,15 @@ test_that("multiple requested heatmaps remain arranged with one surviving assay"
             drop_complete = TRUE,
             draw = TRUE
         ),
-        "no rows with missing values|Skipping assay"
+        c(
+            paste0(
+                "Assay '",
+                complete_assay,
+                "' has no rows with missing values"
+            ),
+            paste0("Skipping assay '", complete_assay, "'")
+        ),
+        fixed = TRUE
     )
 
     expect_type(res, "list")
@@ -567,6 +575,217 @@ test_that("multiple requested heatmaps remain arranged with one surviving assay"
     expect_length(res$heatmaps, 1L)
     expect_named(res$heatmaps, toy_assay)
     expect_s3_class(res$heatmaps[[1L]], "pheatmap")
+})
+
+# Opens another device first, as earlier plots do in an Rscript, and then the
+# caller's png() device. Returns the device active after `draw_fun()` and
+# whether the png() file was written.
+draw_beside_other_device <- function(draw_fun) {
+    target_file <- tempfile(fileext = ".png")
+    grDevices::pdf(NULL)
+    other_device <- grDevices::dev.cur()
+    grDevices::png(target_file)
+    target_device <- grDevices::dev.cur()
+    on.exit(
+        {
+            for (device in c(target_device, other_device)) {
+                if (device %in% grDevices::dev.list()) {
+                    grDevices::dev.off(device)
+                }
+            }
+            unlink(target_file)
+        },
+        add = TRUE
+    )
+
+    draw_fun()
+    active_device <- grDevices::dev.cur()
+    grDevices::dev.off(target_device)
+
+    list(
+        target_device = target_device,
+        active_device = active_device,
+        written = file.exists(target_file)
+    )
+}
+
+test_that("missing-value heatmaps draw on the caller's active device", {
+    skip_if_not_installed("pheatmap")
+    skip_if_not_installed("gridExtra")
+    skip_if_not(isTRUE(capabilities("png")), "png() is unavailable")
+
+    draw_heatmap <- function(plot_fun, pbf_name, draw) {
+        function() {
+            plot_fun(
+                pbf_multi,
+                pbf_name = pbf_name,
+                color_by = "Condition",
+                cluster_samples = FALSE,
+                cluster_features = FALSE,
+                drop_complete = FALSE,
+                draw = draw
+            )
+        }
+    }
+    both_assays <- c(toy_assay, toy_assay_alt)
+
+    multiple <- draw_beside_other_device(
+        draw_heatmap(plot_NA_heatmap, both_assays, draw = TRUE)
+    )
+    expect_identical(multiple$active_device, multiple$target_device)
+    expect_true(multiple$written)
+
+    single <- draw_beside_other_device(
+        draw_heatmap(plot_NA_heatmap, toy_assay, draw = TRUE)
+    )
+    expect_identical(single$active_device, single$target_device)
+    expect_true(single$written)
+
+    grouped <- draw_beside_other_device(
+        draw_heatmap(plot_grouped_NA_heatmap, both_assays, draw = TRUE)
+    )
+    expect_identical(grouped$active_device, grouped$target_device)
+    expect_true(grouped$written)
+
+    not_drawn <- draw_beside_other_device(
+        draw_heatmap(plot_NA_heatmap, both_assays, draw = FALSE)
+    )
+    expect_identical(not_drawn$active_device, not_drawn$target_device)
+    expect_false(not_drawn$written)
+})
+
+
+test_that("missing-value heatmaps match color_scheme by name", {
+    lab_colors <- c(L2 = "#222222", L1 = "#111111", unused = "#333333")
+    prepare <- function(...) {
+        .pb_prepare_sample_annotation(
+            sample_annotation = toy_sa,
+            sample_id_col = NULL,
+            color_by = c("Lab", "Condition"),
+            label_by = NULL,
+            sample_order = colnames(toy_matrix),
+            ...
+        )$annotation_colors
+    }
+
+    from_list <- prepare(
+        col_vector = NULL,
+        color_scheme = list(Lab = lab_colors)
+    )
+    expect_identical(from_list$Lab, lab_colors[c("L1", "L2")])
+    expect_identical(
+        from_list$Condition,
+        prepare(col_vector = NULL)$Condition
+    )
+
+    partial <- prepare(col_vector = NULL, color_scheme = lab_colors["L1"])
+    expect_named(partial$Lab, c("L1", "L2"))
+    expect_identical(partial$Lab[["L1"]], "#111111")
+
+    override <- prepare(col_vector = "#444444", color_scheme = lab_colors)
+    expect_identical(override$Lab, c(L1 = "#444444", L2 = "#444444"))
+})
+
+test_that("missing-value heatmaps color numeric annotations by the scheme", {
+    numeric_sa <- transform(toy_sa, order = 1:3)
+    prepared <- .pb_prepare_sample_annotation(
+        sample_annotation = numeric_sa,
+        sample_id_col = NULL,
+        color_by = "order",
+        label_by = NULL,
+        sample_order = colnames(toy_matrix),
+        col_vector = NULL,
+        color_scheme = list(order = c("#000000", "#FFFFFF"))
+    )
+
+    expect_type(prepared$annotation_col$order, "integer")
+    expect_identical(
+        prepared$annotation_colors$order,
+        c("#000000", "#FFFFFF")
+    )
+})
+
+heatmap_grob <- function(heatmap, name) {
+    heatmap$gtable$grobs[[match(name, heatmap$gtable$layout$name)]]
+}
+
+test_that("missing-value heatmaps draw cell borders only on request", {
+    skip_if_not_installed("pheatmap")
+
+    border <- function(...) {
+        heatmap <- plot_NA_heatmap(toy_matrix, draw = FALSE, ...)
+        heatmap_grob(heatmap, "matrix")$children[[1L]]$gp$col
+    }
+    expect_true(is.na(border()))
+    expect_identical(border(border_color = "red"), "red")
+})
+
+test_that("missing-value heatmaps keep the annotation legend in the figure", {
+    skip_if_not_installed("pheatmap")
+
+    short_labels <- transform(toy_sa, Lab = c("lab_A", "lab_A", "lab_B"))
+    fontsize <- 14
+    grDevices::pdf(NULL, width = 4, height = 3)
+    device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(device), add = TRUE)
+    # The gtable's viewport sets the font size that its widths depend on.
+    grid::pushViewport(
+        grid::viewport(gp = grid::gpar(fontsize = fontsize))
+    )
+    inches <- function(x) grid::convertWidth(x, "in", valueOnly = TRUE)
+
+    heatmap <- plot_NA_heatmap(
+        toy_matrix,
+        sample_annotation = short_labels,
+        color_by = "Lab",
+        fontsize = fontsize,
+        draw = FALSE
+    )
+    layout <- heatmap$gtable$layout
+    legend_col <- layout$l[[match("annotation_legend", layout$name)]]
+    texts <- Filter(
+        function(grob) inherits(grob, "text"),
+        heatmap_grob(heatmap, "annotation_legend")$children
+    )
+    expect_length(texts, 2L)
+    for (text in texts) {
+        expect_gt(
+            inches(heatmap$gtable$widths[legend_col]),
+            inches(text$x[1L] + grid::grobWidth(text))
+        )
+    }
+    expect_equal(inches(sum(heatmap$gtable$widths)), 4)
+})
+
+test_that("grouped missing-value heatmaps label few groups in full size", {
+    skip_if_not_installed("pheatmap")
+
+    label_size <- function(n_groups, ...) {
+        samples <- paste0("S", seq_len(n_groups))
+        values <- matrix(
+            c(NA, 1),
+            nrow = 2L,
+            ncol = n_groups,
+            dimnames = list(c("f1", "f2"), samples)
+        )
+        heatmap <- plot_grouped_NA_heatmap(
+            values,
+            sample_annotation = data.frame(
+                Group = samples,
+                row.names = samples
+            ),
+            color_by = "Group",
+            fontsize = 10,
+            cluster_samples = FALSE,
+            cluster_features = FALSE,
+            draw = FALSE,
+            ...
+        )
+        heatmap_grob(heatmap, "col_names")$gp$fontsize
+    }
+    expect_equal(label_size(20L), 10)
+    expect_equal(label_size(21L), 6)
+    expect_equal(label_size(2L, fontsize_col = 7), 7)
 })
 
 

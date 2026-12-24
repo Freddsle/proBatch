@@ -33,21 +33,27 @@
 #'   drawn for the clustered rows/columns.
 #' @param missing_color,valid_color Colours used for missing (`0`) and observed
 #'   (`1`) values respectively.
-#' @param col_vector Optional vector of colours that will be recycled to colour
-#'   the unique values of `color_by`.
+#' @param col_vector Optional vector of colours recycled over the unique values
+#'   of `color_by` in order of appearance. Takes precedence over
+#'   `color_scheme`.
 #' @param drop_complete Logical, drop features without any missing values before
 #'   plotting. Defaults to `TRUE` to focus on missingness patterns.
 #' @param nrow,ncol Integers controlling the layout when multiple assays are
 #'   plotted. If both are `NULL`, a roughly square layout
 #'   is chosen automatically.
-#' @param draw Logical, draw the heatmap(s). Set to
+#' @param draw Logical, draw the heatmap(s) on the active graphics device,
+#'   which stays active afterwards. Set to
 #'   `FALSE` to obtain the grob(s) without plotting. For multiple assays, the
 #'   arranged grob is returned invisibly when `draw = TRUE`.
 #' @param main Optional title passed to
 #'   [pheatmap::pheatmap()] for single assays.
 #' @param use_subset Logical; randomly subset to 5000 rows/columns when assays
 #'   exceed that size (only used for `ProBatchFeatures` inputs).
-#' @param ... Additional parameters forwarded to [pheatmap::pheatmap()].
+#' @param ... Additional parameters forwarded to [pheatmap::pheatmap()]. Cells
+#'   have no borders unless `border_color` is supplied.
+#' @param color_scheme Colours of the `color_by` annotation: `"brewer"`
+#'   (default), a vector of colours named by the values of `color_by`, or a
+#'   named list such as returned by [sample_annotation_to_colors()].
 #'
 #' @return For a single assay the returned value is the `pheatmap` object. When
 #'   multiple assays are requested a list is returned invisibly with elements
@@ -93,7 +99,8 @@ plot_NA_heatmap.default <- function(
     drop_complete = TRUE,
     draw = TRUE,
     main = NULL,
-    ...
+    ...,
+    color_scheme = "brewer"
 ) {
     data_matrix <- x
 
@@ -129,6 +136,7 @@ plot_NA_heatmap.default <- function(
         show_row_dend = show_row_dend,
         show_column_dend = show_column_dend,
         col_vector = col_vector,
+        color_scheme = color_scheme,
         draw = draw,
         main = main,
         heatmap_colors = heatmap_scale$heatmap_colors,
@@ -162,7 +170,8 @@ plot_NA_heatmap.ProBatchFeatures <- function(
     ncol = NULL,
     draw = TRUE,
     use_subset = TRUE,
-    ...
+    ...,
+    color_scheme = "brewer"
 ) {
     object <- x
     assays <- .pb_missing_requested_assays(object, pbf_name)
@@ -186,6 +195,7 @@ plot_NA_heatmap.ProBatchFeatures <- function(
         missing_color = missing_color,
         valid_color = valid_color,
         col_vector = col_vector,
+        color_scheme = color_scheme,
         drop_complete = drop_complete,
         nrow = nrow,
         ncol = ncol,
@@ -212,7 +222,8 @@ plot_NA_heatmap.ProBatchFeatures <- function(
 #' @param label_by Optional grouping column used for the grouped column labels.
 #'   The default, `NULL`, displays generated labels containing all grouping
 #'   values and the group size. The generated label column
-#'   is named `.group_label`.
+#'   is named `.group_label`. For up to 20 groups, the labels use the full
+#'   `fontsize` unless `fontsize_col` is supplied.
 #' @param use_subset Logical; for `ProBatchFeatures` inputs, randomly subset
 #'   assays over 5000 rows. All sample columns are retained so grouped
 #'   fractions and group sizes remain exact.
@@ -273,7 +284,8 @@ plot_grouped_NA_heatmap.default <- function(
     draw = TRUE,
     main = NULL,
     force_binarization = FALSE,
-    ...
+    ...,
+    color_scheme = "brewer"
 ) {
     data_matrix <- x
 
@@ -320,6 +332,7 @@ plot_grouped_NA_heatmap.default <- function(
         show_row_dend = show_row_dend,
         show_column_dend = show_column_dend,
         col_vector = col_vector,
+        color_scheme = color_scheme,
         draw = draw,
         main = main,
         heatmap_colors = heatmap_scale$heatmap_colors,
@@ -328,6 +341,7 @@ plot_grouped_NA_heatmap.default <- function(
         legend_labels = heatmap_scale$legend_labels,
         label_max_chars = 40L,
         label_keep_chars = 30L,
+        col_label_scale = if (ncol(grouped$matrix) <= 20L) 1 else 0.6,
         plot_params = list(...)
     )
 }
@@ -354,7 +368,8 @@ plot_grouped_NA_heatmap.ProBatchFeatures <- function(
     draw = TRUE,
     use_subset = TRUE,
     force_binarization = FALSE,
-    ...
+    ...,
+    color_scheme = "brewer"
 ) {
     object <- x
     assays <- .pb_missing_requested_assays(object, pbf_name)
@@ -378,6 +393,7 @@ plot_grouped_NA_heatmap.ProBatchFeatures <- function(
         missing_color = missing_color,
         valid_color = valid_color,
         col_vector = col_vector,
+        color_scheme = color_scheme,
         drop_complete = drop_complete,
         nrow = nrow,
         ncol = ncol,
@@ -1033,6 +1049,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
     missing_color,
     valid_color,
     col_vector,
+    color_scheme,
     drop_complete,
     nrow = NULL,
     ncol = NULL,
@@ -1091,6 +1108,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
                     missing_color = missing_color,
                     valid_color = valid_color,
                     col_vector = col_vector,
+                    color_scheme = color_scheme,
                     drop_complete = drop_complete,
                     draw = draw && !multiple_requested,
                     main = main_arg
@@ -1159,6 +1177,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
     show_row_dend,
     show_column_dend,
     col_vector,
+    color_scheme,
     draw,
     main,
     heatmap_colors,
@@ -1167,7 +1186,8 @@ plot_NA_frequency.ProBatchFeatures <- function(
     legend_labels,
     label_max_chars,
     label_keep_chars,
-    plot_params
+    plot_params,
+    col_label_scale = 0.6
 ) {
     if (nrow(plot_matrix) == 0L) {
         msg <- if (is.null(main)) {
@@ -1190,6 +1210,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
         label_by = label_by,
         sample_order = sample_order,
         col_vector = col_vector,
+        color_scheme = color_scheme,
         allow_color_disable = allow_color_disable
     )
 
@@ -1211,7 +1232,12 @@ plot_NA_frequency.ProBatchFeatures <- function(
         plot_params$fontsize_row <- 0.6 * plot_params$fontsize
     }
     if (!"fontsize_col" %in% names(plot_params)) {
-        plot_params$fontsize_col <- 0.6 * plot_params$fontsize
+        plot_params$fontsize_col <- col_label_scale * plot_params$fontsize
+    }
+    # By default, pheatmap() draws borders only if the cells are large enough on
+    # its temporary device, whatever the size of the figure.
+    if (!"border_color" %in% names(plot_params)) {
+        plot_params$border_color <- NA
     }
     if (!"labels_row" %in% names(plot_params)) {
         plot_params$labels_row <- .pb_truncate_heatmap_labels(
@@ -1231,34 +1257,77 @@ plot_NA_frequency.ProBatchFeatures <- function(
         )
     }
 
-    res <- do.call(
-        pheatmap,
-        c(
-            list(
-                mat = plot_matrix,
-                cluster_rows = cluster_features,
-                cluster_cols = cluster_samples,
-                show_colnames = show_column_names,
-                color = heatmap_colors,
-                breaks = heatmap_breaks,
-                legend_breaks = legend_breaks,
-                legend_labels = legend_labels,
-                annotation_col = annotation_col,
-                annotation_colors = annotation_colors,
-                treeheight_row = treeheight_row,
-                treeheight_col = treeheight_col,
-                silent = !draw,
-                main = main
-            ),
-            plot_params
-        )
-    )
-    if (draw && isTRUE(res$silent)) {
+    res <- .pb_build_pheatmap(c(
+        list(
+            mat = plot_matrix,
+            cluster_rows = cluster_features,
+            cluster_cols = cluster_samples,
+            show_colnames = show_column_names,
+            color = heatmap_colors,
+            breaks = heatmap_breaks,
+            legend_breaks = legend_breaks,
+            legend_labels = legend_labels,
+            annotation_col = annotation_col,
+            annotation_colors = annotation_colors,
+            treeheight_row = treeheight_row,
+            treeheight_col = treeheight_col,
+            main = main
+        ),
+        plot_params
+    ))
+    res$gtable <- .pb_fit_annotation_legend(res$gtable)
+    # pheatmap() writes `filename` itself and then draws nothing.
+    filename <- plot_params[["filename"]]
+    writes_file <- !is.null(filename) && !is.na(filename[[1L]])
+    if (draw && !writes_file) {
         grid::grid.newpage()
         grid::grid.draw(res$gtable)
     }
 
     res
+}
+
+# pheatmap() lays out its gtable on a temporary pdf(NULL) device. Closing that
+# device activates the next open device, which need not be the caller's, so a
+# drawing could land on another device. Build the heatmap without drawing and
+# reactivate the caller's device, also when pheatmap() fails.
+.pb_build_pheatmap <- function(args) {
+    caller_device <- grDevices::dev.cur()
+    on.exit(.pb_reactivate_device(caller_device), add = TRUE)
+    do.call(pheatmap, c(args, list(silent = TRUE)))
+}
+
+.pb_reactivate_device <- function(device) {
+    if (device > 1L && device %in% grDevices::dev.list()) {
+        grDevices::dev.set(device)
+    }
+    invisible(NULL)
+}
+
+# pheatmap() estimates the width of the annotation legend and reserves too
+# little for short labels, which then cross the edge of the figure. Widen the
+# legend column to its content and narrow the heatmap by the difference.
+.pb_fit_annotation_legend <- function(heatmap_table) {
+    layout <- heatmap_table$layout
+    index <- match("annotation_legend", layout$name)
+    if (is.na(index)) {
+        return(heatmap_table)
+    }
+    texts <- Filter(
+        function(grob) inherits(grob, "text"),
+        heatmap_table$grobs[[index]]$children
+    )
+    text_widths <- lapply(texts, function(grob) {
+        grob$x[1L] + grid::grobWidth(grob) + grid::unit(3, "bigpts")
+    })
+    legend_col <- layout$l[[index]]
+    reserved <- heatmap_table$widths[legend_col]
+    fitted <- do.call(grid::unit.pmax, c(list(reserved), unname(text_widths)))
+    heatmap_table$widths[legend_col] <- fitted
+    matrix_col <- layout$l[[match("matrix", layout$name)]]
+    heatmap_table$widths[matrix_col] <-
+        heatmap_table$widths[matrix_col] - (fitted - reserved)
+    heatmap_table
 }
 
 .pb_truncate_heatmap_labels <- function(
@@ -1289,6 +1358,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
     label_by,
     sample_order,
     col_vector,
+    color_scheme = "brewer",
     allow_color_disable = TRUE
 ) {
     sample_annotation <- .pb_align_sample_annotation_rows(
@@ -1330,6 +1400,17 @@ plot_NA_frequency.ProBatchFeatures <- function(
                         annotation_col[[col_nm]],
                         col_vector
                     )
+            }
+            if (is.null(col_vector) && !identical(color_scheme, "brewer")) {
+                if (!is.list(color_scheme)) {
+                    color_scheme <- rep(list(color_scheme), length(color_by))
+                    names(color_scheme) <- color_by
+                }
+                matched <- .pb_filter_annotation_colors(
+                    color_scheme,
+                    annotation_col
+                )
+                annotation_colors[names(matched)] <- matched
             }
         }
     }

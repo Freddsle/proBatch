@@ -221,3 +221,123 @@ test_that("plot_boxplot ProBatchFeatures returns ggplot for single assay", {
 
     expect_s3_class(res, "ggplot")
 })
+
+expect_blank_x_axis <- function(gg) {
+    expect_true(inherits(gg$theme$axis.text.x, "element_blank"))
+    expect_true(inherits(gg$theme$axis.ticks.x, "element_blank"))
+}
+
+test_that("label_samples = FALSE hides x-axis labels of matrix and long plots", {
+    data_matrix <- matrix(1:9, nrow = 3)
+    colnames(data_matrix) <- paste0("S", 1:3)
+    sample_annotation <- data.frame(
+        FullRunName = paste0("S", 1:3),
+        MS_batch = factor(c("A", "A", "B")),
+        order = 1:3
+    )
+    df_long <- data.frame(
+        FullRunName = rep(sample_annotation$FullRunName, each = 2),
+        Intensity = seq_len(6),
+        peptide_group_label = rep(c("p1", "p2"), times = 3)
+    )
+    plot_mean <- function(...) {
+        suppressWarnings(plot_sample_mean(
+            data_matrix,
+            sample_annotation,
+            order_col = "FullRunName",
+            batch_col = "MS_batch",
+            ...
+        ))
+    }
+    plot_box <- function(...) {
+        suppressWarnings(plot_boxplot(
+            df_long,
+            sample_annotation,
+            order_col = "FullRunName",
+            batch_col = "MS_batch",
+            ...
+        ))
+    }
+
+    for (plot_fun in list(plot_mean, plot_box)) {
+        labelled <- plot_fun()
+        unlabelled <- plot_fun(label_samples = FALSE)
+
+        expect_equal(labelled$theme$axis.text.x$angle, 90)
+        expect_false(inherits(labelled$theme$axis.ticks.x, "element_blank"))
+        expect_blank_x_axis(unlabelled)
+        expect_identical(unlabelled$labels$x, labelled$labels$x)
+    }
+
+    for (invalid in list(NA, "no", c(TRUE, FALSE), 1)) {
+        expect_error(
+            plot_sample_mean(
+                data_matrix,
+                sample_annotation,
+                label_samples = invalid
+            ),
+            "`label_samples` must be TRUE or FALSE.",
+            fixed = TRUE
+        )
+        expect_error(
+            plot_boxplot(df_long, sample_annotation, label_samples = invalid),
+            "`label_samples` must be TRUE or FALSE.",
+            fixed = TRUE
+        )
+    }
+})
+
+test_that("ProBatchFeatures plots apply label_samples to every assay", {
+    skip_if_not_installed("gridExtra")
+
+    pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = TRUE)
+
+    unlabelled <- suppressWarnings(plot_boxplot(
+        pbf,
+        sample_id_col = "FullRunName",
+        return_gridExtra = TRUE,
+        label_samples = FALSE
+    ))
+    expect_named(unlabelled$plots, names(pbf))
+    for (plot in unlabelled$plots) {
+        expect_blank_x_axis(plot)
+    }
+
+    labelled <- suppressWarnings(plot_boxplot(
+        pbf,
+        sample_id_col = "FullRunName",
+        return_gridExtra = TRUE
+    ))
+    for (plot in labelled$plots) {
+        expect_false(inherits(plot$theme$axis.text.x, "element_blank"))
+    }
+
+    single <- suppressWarnings(plot_boxplot(
+        pbf,
+        pbf_name = names(pbf)[1],
+        sample_id_col = "FullRunName",
+        label_samples = FALSE
+    ))
+    expect_s3_class(single, "ggplot")
+    expect_blank_x_axis(single)
+
+    meanplot <- suppressWarnings(plot_sample_mean(
+        pbf,
+        pbf_name = "feature::raw",
+        sample_id_col = "FullRunName",
+        batch_col = "MS_batch",
+        label_samples = FALSE
+    ))
+    expect_blank_x_axis(meanplot)
+
+    expect_error(
+        plot_boxplot(pbf, sample_id_col = "FullRunName", label_samples = NA),
+        "`label_samples` must be TRUE or FALSE.",
+        fixed = TRUE
+    )
+    expect_error(
+        plot_sample_mean(pbf, label_samples = "no"),
+        "`label_samples` must be TRUE or FALSE.",
+        fixed = TRUE
+    )
+})
