@@ -617,16 +617,18 @@ test_that("embedding validation enforces dimensions, samples, and perplexity", {
         ),
         "tsne_dims.*2"
     )
-    expect_error(
-        plot_TSNE(
-            fixture$matrix[, 1L, drop = FALSE],
-            fixture$annotation[fixture$annotation$FullRunName == "sample_1", ],
-            color_by = "group",
-            color_scheme = c(control = "#1B9E77"),
-            perplexity = 1
-        ),
-        "At least two samples"
-    )
+    for (n_samples in 1:3) {
+        small <- pb_test_embedding_fixture(n_samples = n_samples)
+        expect_error(
+            plot_TSNE(
+                small$matrix,
+                small$annotation,
+                color_by = "group",
+                perplexity = 1
+            ),
+            "At least four samples"
+        )
+    }
     expect_warning(
         plot_TSNE(
             fixture$matrix,
@@ -671,6 +673,40 @@ test_that("embedding validation enforces dimensions, samples, and perplexity", {
             n_neighbors = 3
         ),
         "uplicat"
+    )
+})
+
+test_that("t-SNE runs with four samples using the real backend", {
+    skip_if_not_installed("Rtsne")
+
+    fixture <- pb_test_embedding_fixture(n_samples = 4L)
+    args <- list(
+        data_matrix = fixture$matrix,
+        sample_annotation = fixture$annotation,
+        color_by = "group",
+        color_scheme = c(control = "#1B9E77", treated = "#D95F02"),
+        max_iter = 500,
+        random_seed = 2026
+    )
+    plot <- expect_no_warning(do.call(plot_TSNE, c(args, list(perplexity = 1))))
+    expect_warning(adjusted <- do.call(plot_TSNE, args), "adjusting to 1")
+
+    expect_s3_class(plot, "ggplot")
+    expect_identical(plot$data$sample_id, colnames(fixture$matrix))
+    expect_true(all(is.finite(as.matrix(plot$data[, c("Dim1", "Dim2")]))))
+    expect_equal(
+        adjusted$data[, c("Dim1", "Dim2")],
+        plot$data[, c("Dim1", "Dim2")]
+    )
+})
+
+test_that("ProBatchFeatures t-SNE enforces the sample minimum", {
+    skip_if_not_installed("Rtsne")
+
+    pbf <- pb_test_make_pbf(n_rows = 12L, n_cols = 3L, complete = TRUE)
+    expect_error(
+        plot_TSNE(pbf, perplexity = 1),
+        "At least four samples"
     )
 })
 

@@ -708,9 +708,9 @@ warns before applying its missing-value handling.
 The examples below use the same `normalized_matrix` and
 `example_sample_annotation` as the PCA examples above.
 
-`plot_TSNE()` uses the optional `Rtsne` package, so this example runs
-only when that package is installed. A fixed `random_seed` makes
-repeated runs reproducible with the same data and settings:
+`plot_TSNE()` requires at least four samples and uses the optional `Rtsne`
+package, so this example runs only when that package is installed. A fixed
+`random_seed` makes repeated runs reproducible with the same data and settings:
 
 ```{r plot_TSNE, fig.show='hold', fig.width=4, fig.height=2.8}
 if (requireNamespace("Rtsne", quietly = TRUE)) {

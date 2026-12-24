@@ -2929,7 +2929,7 @@ plot_PCA <- function(data_matrix, ...) UseMethod("plot_PCA")
 #'   selected `ProBatchFeatures` assay, the corresponding single plot. For
 #'   multiple assays, an arranged static result, a named ordered list of
 #'   interactive plots, or an explicitly requested Plotly subplot.
-#' @details Each input assay must contain at least two samples.
+#' @details Each input assay must contain at least four samples.
 #' @name plot_TSNE
 #'
 #' @examples
@@ -3069,9 +3069,9 @@ plot_TSNE.default <- function(
     sample_annotation <- shape_info$sample_annotation
 
     n_samples <- length(sample_ids)
-    if (n_samples < 2L) {
+    if (n_samples < 4L) {
         stop(
-            "At least two samples are required to compute t-SNE.",
+            "At least four samples are required to compute t-SNE.",
             call. = FALSE
         )
     }

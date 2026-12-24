@@ -373,3 +373,30 @@ test_that("fitting diagnostics accept ProBatchFeatures inputs", {
     ))
     expect_s3_class(fit_plot, "ggplot")
 })
+
+
+test_that("protein peptide plots honor base_size", {
+    df <- data.frame(
+        peptide_group_label = rep(c("f1", "f2"), each = 3),
+        FullRunName = rep(c("s1", "s2", "s3"), 2),
+        ProteinName = "protein",
+        Intensity = 1:6
+    )
+    sample_annotation <- data.frame(
+        FullRunName = c("s1", "s2", "s3"),
+        MS_batch = "batch1",
+        order = 1:3
+    )
+    args <- list(
+        protein_name = "protein",
+        df_long = df,
+        sample_annotation = sample_annotation,
+        vline_color = NULL
+    )
+    default <- do.call(plot_peptides_of_one_protein, args)
+    custom <- do.call(plot_peptides_of_one_protein, c(args, list(base_size = 8)))
+
+    expect_equal(default$theme$text$size, 20)
+    expect_equal(custom$theme$text$size, 8)
+    expect_equal(custom$data, default$data)
+})

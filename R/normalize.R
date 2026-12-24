@@ -12,6 +12,10 @@
 #' Alternatively, one can call normalization function with
 #' `normalize_data_dm()` wrapper.
 #'
+#' For long input, `normalize_data_df()` applies the optional log transform
+#' and normalization to `measure_col` and retains `feature_id_col` with
+#' `keep_all = "minimal"`. Both data-frame normalizers warn and use all values
+#' when `no_fit_imputed = TRUE` and `qual_col = NULL`.
 #'
 #' @inheritParams proBatch
 #' @param normalize_func global batch normalization method
@@ -337,6 +341,12 @@ normalize_sample_medians_df <- function(
     inside_batch = FALSE
 ) {
     df_processed <- df_long
+    if (is.null(qual_col) && no_fit_imputed) {
+        warning(
+            "imputed value flag column is NULL, changing no_fit_imputed to FALSE"
+        )
+        no_fit_imputed <- FALSE
+    }
     if (no_fit_imputed) {
         if (!(qual_col %in% names(df_processed))) {
             stop(
@@ -527,6 +537,7 @@ normalize_data_df <- function(
     if (!is.null(log_base)) {
         df_long <- log_transform_df(
             df_long,
+            measure_col = measure_col,
             log_base = log_base,
             offset = offset
         )
@@ -546,6 +557,7 @@ normalize_data_df <- function(
     } else if (normalize_func == "medianCentering") {
         normalized_df <- normalize_sample_medians_df(
             df_long,
+            feature_id_col = feature_id_col,
             sample_id_col = sample_id_col,
             measure_col = measure_col,
             keep_all = keep_all,

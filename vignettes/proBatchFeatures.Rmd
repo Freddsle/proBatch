@@ -767,6 +767,7 @@ names(tsne_protein$plots) # same order as embedding_assays
 grid::grid.draw(tsne_protein$grob)
 ```
 
+`plot_TSNE()` requires at least four samples in each selected assay.
 `random_seed` controls t-SNE reproducibility. If a requested perplexity
 is too large for an assay's sample count, Core reduces it to the
 supported maximum and warns.

@@ -173,3 +173,99 @@ test_that("normalize_data_dm forwards offset to log transform", {
     ))
     expect_equal(res_median, expected_median, ignore_attr = TRUE)
 })
+
+
+test_that("combined normalization logs the requested measurement column", {
+    df <- data.frame(
+        peptide_group_label = rep(c("f1", "f2", "f3"), 2),
+        FullRunName = rep(c("s1", "s2"), each = 3),
+        abundance = c(1, 3, 7, 15, 31, 63)
+    )
+
+    for (with_intensity in c(FALSE, TRUE)) {
+        input <- df
+        if (with_intensity) {
+            input$Intensity <- seq(100, 600, by = 100)
+        }
+        result <- normalize_data_df(
+            input,
+            normalize_func = "medianCentering",
+            measure_col = "abundance",
+            log_base = 2,
+            offset = 1,
+            no_fit_imputed = FALSE,
+            keep_all = "all"
+        )
+
+        expect_equal(result$abundance, rep(c(2.5, 3.5, 4.5), 2))
+        expect_equal(result$preNorm_abundance, 1:6)
+        expect_equal(result$beforeLog_abundance, df$abundance)
+        expect_identical(result$FullRunName, input$FullRunName)
+        expect_identical(result$peptide_group_label, input$peptide_group_label)
+        expect_false("beforeLog_Intensity" %in% names(result))
+        if (with_intensity) {
+            expect_identical(result$Intensity, input$Intensity)
+        } else {
+            expect_false("Intensity" %in% names(result))
+        }
+    }
+})
+
+test_that("median wrapper retains custom feature identifiers in minimal output", {
+    df <- data.frame(
+        feature = rep(c("f3", "f1", "f2"), 2),
+        FullRunName = rep(c("s1", "s2"), each = 3),
+        Intensity = c(1, 3, 5, 11, 13, 15),
+        annotation = "extra"
+    )
+    result <- normalize_data_df(
+        df,
+        normalize_func = "medianCentering",
+        feature_id_col = "feature",
+        keep_all = "minimal",
+        no_fit_imputed = FALSE
+    )
+
+    expect_named(result, c("FullRunName", "feature", "Intensity", "preNorm_Intensity"))
+    expect_identical(result$feature, df$feature)
+    expect_identical(result$FullRunName, df$FullRunName)
+    expect_equal(result$Intensity, rep(c(6, 8, 10), 2))
+    expect_equal(result$preNorm_Intensity, df$Intensity)
+})
+
+test_that("median normalization warns and falls back without quality flags", {
+    df <- data.frame(
+        peptide_group_label = rep(c("f1", "f2", "f3"), 2),
+        FullRunName = rep(c("s1", "s2"), each = 3),
+        Intensity = c(1, 3, 5, 11, 13, 15)
+    )
+    warning_text <- "imputed value flag column is NULL, changing no_fit_imputed to FALSE"
+    expect_warning(
+        direct <- normalize_sample_medians_df(df, no_fit_imputed = TRUE),
+        warning_text,
+        fixed = TRUE
+    )
+    expect_warning(
+        wrapped <- normalize_data_df(df, normalize_func = "medianCentering"),
+        warning_text,
+        fixed = TRUE
+    )
+    expect_no_warning(explicit <- normalize_sample_medians_df(df, no_fit_imputed = FALSE))
+    expect_equal(direct, explicit)
+    expect_equal(wrapped, explicit)
+    expect_equal(wrapped$Intensity, rep(c(6, 8, 10), 2))
+    expect_equal(wrapped$preNorm_Intensity, df$Intensity)
+
+    df$quality <- rep(c(0, 0, 2), 2)
+    expect_no_warning(
+        flagged <- suppressMessages(normalize_sample_medians_df(
+            df, no_fit_imputed = TRUE, qual_col = "quality"
+        ))
+    )
+    expect_equal(flagged$Intensity, rep(c(6, 8, NA_real_), 2))
+    expect_error(
+        normalize_sample_medians_df(df, no_fit_imputed = TRUE, qual_col = "absent"),
+        "imputed value flag column (qual_col) is not in the data frame!",
+        fixed = TRUE
+    )
+})

@@ -488,7 +488,8 @@ plot_peptides_of_one_protein <- function(
         vline_color = vline_color,
         facet_col = facet_col,
         plot_title = plot_title,
-        theme = theme
+        theme = theme,
+        base_size = base_size
     )
 
     # save the plot
