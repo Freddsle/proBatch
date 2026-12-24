@@ -2041,7 +2041,9 @@ pb_as_wide <- function(
 #' @md
 #' @param object A `ProBatchFeatures` object.
 #' @param from Assay name to start the pipeline from.
-#' @param steps character vector, e.g. c("log2","medianNorm","combat")
+#' @param steps character vector, e.g. c("log2","medianNorm","combat").
+#'   Use [pb_list_steps()] to list registered steps, including
+#'   `"imputeConstant"` and `"imputeMinimum"` (see [simple_impute_dm()]).
 #' @param funs Optional same-length vector or list of functions or registered
 #'   canonical names or aliases (default: `steps`). Registered aliases are
 #'   resolved to their canonical names for operation logging.

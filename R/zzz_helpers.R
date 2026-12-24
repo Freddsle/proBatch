@@ -3,13 +3,14 @@
         name,
         fun,
         aliases = character(),
-        label = name
+        label = name,
+        kind = "transform"
     ) {
         pb_register_step(
             name = name,
             fun = fun,
             package = pkgname,
-            kind = "transform",
+            kind = kind,
             aliases = aliases,
             label = label
         )
@@ -36,6 +37,18 @@
         "loessLimmaRBE",
         .loess_limmaRBE_matrix_step,
         aliases = "loesslimmarbe"
+    )
+    register_core_step(
+        "imputeConstant",
+        .pb_builtin_impute_constant_step,
+        label = "Constant-value imputation",
+        kind = "imputation"
+    )
+    register_core_step(
+        "imputeMinimum",
+        .pb_builtin_impute_minimum_step,
+        label = "Fraction-of-minimum imputation",
+        kind = "imputation"
     )
     invisible()
 }
