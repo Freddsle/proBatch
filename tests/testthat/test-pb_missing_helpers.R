@@ -1042,3 +1042,247 @@ test_that("pb_groupfilterNA preserves positional inplace compatibility", {
     expect_identical(log$params[[1]]$inplace, TRUE)
     expect_identical(log$params[[1]]$mask_failing, TRUE)
 })
+
+
+# ------------------------------------------------------------------
+# In-place changes and the virtual assays replayed from them
+# ------------------------------------------------------------------
+
+# peptide::raw with protein::raw added from it, a default virtual log2 step and
+# a stored medianNorm derived from that step, plus a stored step derived
+# directly from peptide::raw and a virtual step replayed from that one.
+make_guard_pbf <- function() {
+    samples <- paste0("S", 1:4)
+    peptides <- matrix(
+        # fmt: skip
+        c(
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            NA, 10, 11, 12,
+            13, 14, 15, 16
+        ),
+        nrow = 4,
+        byrow = TRUE,
+        dimnames = list(paste0("p", 1:4), samples)
+    )
+    proteins <- matrix(
+        # fmt: skip
+        c(
+            10, 20, 30, 40,
+            50, NA, 70, 80
+        ),
+        nrow = 2,
+        byrow = TRUE,
+        dimnames = list(c("A", "B"), samples)
+    )
+    object <- suppressMessages(ProBatchFeatures(
+        data_matrix = peptides,
+        sample_annotation = data.frame(
+            Sample = samples,
+            Batch = rep(c("B1", "B2"), each = 2)
+        ),
+        sample_id_col = "Sample",
+        name = "raw",
+        level = "peptide"
+    ))
+    object <- pb_add_level(
+        object,
+        from = "peptide::raw",
+        new_matrix = proteins,
+        to_level = "protein",
+        mapping_df = data.frame(
+            pep = paste0("p", 1:4),
+            prot = rep(c("A", "B"), each = 2)
+        ),
+        from_id = "pep",
+        to_id = "prot"
+    )
+    object <- pb_transform(object, from = "peptide::raw", steps = "log2")
+    object <- pb_transform(
+        object,
+        from = "peptide::log2_on_raw",
+        steps = "medianNorm"
+    )
+    object <- pb_transform(
+        object,
+        from = "peptide::raw",
+        steps = "log2",
+        final_name = "peptide::direct"
+    )
+    pb_transform(object, from = "peptide::direct", steps = "log2")
+}
+
+# The four in-place helpers, each changing `assay` of `object`.
+guard_calls <- function(object, assay) {
+    list(
+        pb_zeroIsNA = function(...) pb_zeroIsNA(object, assay, ...),
+        pb_infIsNA = function(...) pb_infIsNA(object, assay, ...),
+        pb_filterNA = function(...) {
+            pb_filterNA(object, assay, inplace = TRUE, pNA = 0, ...)
+        },
+        pb_groupfilterNA = function(...) {
+            pb_groupfilterNA(
+                object,
+                assay,
+                group_cols = "Batch",
+                min_valid = 1L,
+                inplace = TRUE,
+                ...
+            )
+        }
+    )
+}
+
+test_that("in-place changes stop before replayed virtual assays go stale", {
+    object <- make_guard_pbf()
+    calls <- guard_calls(object, "peptide::raw")
+
+    for (caller in names(calls)) {
+        error <- expect_error(suppressMessages(calls[[caller]]()))
+        text <- conditionMessage(error)
+        for (part in c(
+            paste0("`", caller, "()` would change"),
+            "recorded lineage: 'peptide::log2_on_raw'.",
+            "in-place operations before transforming",
+            "`inplace = FALSE`",
+            "store_fast_steps = TRUE",
+            "rerun with `force = TRUE`",
+            "including stored assays 'peptide::medianNorm_on_log2_on_raw'"
+        )) {
+            expect_match(text, part, fixed = TRUE, info = caller)
+        }
+        expect_no_match(text, "log2_on_direct", fixed = TRUE)
+
+        forced <- suppressMessages(calls[[caller]](force = TRUE))
+        expect_false(
+            "peptide::log2_on_raw" %in% get_operation_log(forced)$to,
+            info = caller
+        )
+    }
+    expect_equal(
+        suppressMessages(pb_assay_matrix(object, "peptide::log2_on_raw")),
+        log2(assay(object[["peptide::raw"]], "intensity") + 1)
+    )
+})
+
+test_that("force removes replayed virtual assays and assays derived from them", {
+    object <- make_guard_pbf()
+    raw <- assay(object[["peptide::raw"]], "intensity")
+    kept_virtual <- suppressMessages(
+        pb_assay_matrix(object, "peptide::log2_on_direct")
+    )
+    removed <- c("peptide::log2_on_raw", "peptide::medianNorm_on_log2_on_raw")
+
+    suppressMessages(expect_message(
+        forced <- pb_filterNA(
+            object,
+            pbf_name = "peptide::raw",
+            inplace = TRUE,
+            pNA = 0,
+            force = TRUE
+        ),
+        paste0(
+            "`pb_filterNA()` removed 'peptide::log2_on_raw', ",
+            "'peptide::medianNorm_on_log2_on_raw': virtual assays replayed ",
+            "from the changed assays and the assays derived from them."
+        ),
+        fixed = TRUE
+    ))
+
+    log <- get_operation_log(forced)
+    expect_false(any(removed %in% names(forced)))
+    expect_false(any(removed %in% c(log$from, log$to)))
+    expect_true(validObject(forced))
+    expect_identical(forced@chain, c(object@chain, "filterNA"))
+    expect_identical(rownames(forced[["peptide::raw"]]), c("p1", "p2", "p4"))
+
+    for (kept in c("protein::raw", "peptide::direct")) {
+        expect_identical(
+            assay(forced[[kept]], "intensity"),
+            assay(object[[kept]], "intensity")
+        )
+        expect_identical(
+            pb_assay_lineage(forced, kept),
+            pb_assay_lineage(object, kept)
+        )
+    }
+    expect_identical(
+        QFeatures::assayLink(forced, "protein::raw")@from,
+        "peptide::raw"
+    )
+    expect_equal(
+        suppressMessages(pb_assay_matrix(forced, "peptide::log2_on_direct")),
+        kept_virtual
+    )
+
+    again <- pb_transform(forced, from = "peptide::raw", steps = "log2")
+    expect_identical(
+        get_chain(again, assay = "peptide::log2_on_raw"),
+        c("filterNA", "log2")
+    )
+    expect_equal(
+        suppressMessages(pb_assay_matrix(again, "peptide::log2_on_raw")),
+        log2(raw[c("p1", "p2", "p4"), ] + 1)
+    )
+})
+
+test_that("in-place changes without replayed virtual assays ignore force", {
+    object <- make_guard_pbf()
+    calls <- guard_calls(object, "protein::raw")
+    fields <- c("step", "fun", "from", "to", "params", "pkg")
+
+    for (caller in names(calls)) {
+        results <- lapply(c(FALSE, TRUE), function(force) {
+            messages <- capture_messages(
+                result <- calls[[caller]](force = force)
+            )
+            list(result = result, messages = messages)
+        })
+        expect_identical(results[[2]]$messages, results[[1]]$messages)
+        expect_identical(names(results[[2]]$result), names(object))
+        expect_identical(
+            assay(results[[2]]$result[["protein::raw"]], "intensity"),
+            assay(results[[1]]$result[["protein::raw"]], "intensity")
+        )
+        expect_identical(
+            get_operation_log(results[[2]]$result)[, fields],
+            get_operation_log(results[[1]]$result)[, fields]
+        )
+        expect_identical(
+            nrow(get_operation_log(results[[2]]$result)),
+            nrow(get_operation_log(object)) + 1L
+        )
+    }
+})
+
+test_that("missing-value helpers reject invalid force values", {
+    object <- make_guard_pbf()
+    assay_name <- "protein::raw"
+    for (value in list(NA, "yes", c(TRUE, FALSE), NULL, 1)) {
+        for (run in guard_calls(object, assay_name)) {
+            expect_error(
+                suppressMessages(run(force = value)),
+                "`force` must be TRUE or FALSE.",
+                fixed = TRUE
+            )
+        }
+        expect_error(
+            suppressMessages(
+                pb_filterNA(object, assay_name, pNA = 0, force = value)
+            ),
+            "`force` must be TRUE or FALSE.",
+            fixed = TRUE
+        )
+        expect_error(
+            suppressMessages(pb_groupfilterNA(
+                object,
+                assay_name,
+                group_cols = "Batch",
+                min_valid = 1L,
+                force = value
+            )),
+            "`force` must be TRUE or FALSE.",
+            fixed = TRUE
+        )
+    }
+})

@@ -746,12 +746,22 @@ get_operation_log <- function(object) {
         identical(log$params[[index]], params)
 }
 
+# For a single assay, a subset can repeat an earlier order after another
+# selection. Only the most recent selection on that axis can be a duplicate.
+.pb_edge_candidates <- function(log, rows, step) {
+    if (step %in% .pb_subset_steps) {
+        return(tail(rows[as.character(log$step[rows]) == step], 1L))
+    }
+    rows
+}
+
 .pb_unique_log_edges <- function(log, indices) {
     keep <- integer()
     for (index in indices) {
-        duplicate <- length(keep) &&
+        candidates <- .pb_edge_candidates(log, keep, log$step[[index]])
+        duplicate <- length(candidates) &&
             any(vapply(
-                keep,
+                candidates,
                 function(previous) {
                     .pb_log_edge_equal(
                         log,
@@ -787,7 +797,8 @@ get_operation_log <- function(object) {
         )
     }
 
-    tail(matches, 1L)
+    # Identical rows record one derivation; the first row is when it happened.
+    matches[[1L]]
 }
 
 .pb_assay_data_identical <- function(left, right) {
@@ -849,6 +860,7 @@ get_operation_log <- function(object) {
 
     .pb_lineage_from_log(object, to)
     if (!stored && !isTRUE(validate_virtual_data)) {
+        .pb_assert_replay_source_current(object, to)
         self_rows <- target_rows[
             as.character(log$from[target_rows]) == to
         ]
@@ -891,6 +903,18 @@ get_operation_log <- function(object) {
     if (stored) "stored_idempotent" else "virtual_idempotent"
 }
 
+# Subsetting the rows or columns of stored assays is logged as self edges with
+# these reserved steps. Lineage views skip them; replay applies them.
+.pb_subset_steps <- c(features = "subset_features", samples = "subset_samples")
+
+.pb_is_subset_event <- function(log, rows) {
+    reserved <- as.character(log$step[rows]) %in% .pb_subset_steps
+    reserved &
+        as.character(log$fun[rows]) == "[" &
+        as.character(log$pkg[rows]) == "proBatch" &
+        as.character(log$from[rows]) == as.character(log$to[rows])
+}
+
 .pb_lineage_from_log <- function(object, assay) {
     log <- get_operation_log(object)
     node <- as.character(assay)
@@ -898,6 +922,9 @@ get_operation_log <- function(object) {
     reverse_steps <- character()
     reverse_edges <- integer()
     lineage_nodes <- node
+    # An ancestor's in-place operations count only when they ran before the
+    # next lineage node was derived from it.
+    derived_at <- Inf
 
     while (nrow(log)) {
         if (node %in% visited) {
@@ -916,6 +943,9 @@ get_operation_log <- function(object) {
 
         self_matches <- matches[as.character(log$from[matches]) == node]
         self_matches <- .pb_unique_log_edges(log, self_matches)
+        self_matches <- self_matches[
+            self_matches < derived_at & !.pb_is_subset_event(log, self_matches)
+        ]
         if (length(self_matches)) {
             reverse_steps <- c(
                 reverse_steps,
@@ -930,6 +960,7 @@ get_operation_log <- function(object) {
         }
         reverse_steps <- c(reverse_steps, as.character(log$step[[parent]]))
         reverse_edges <- c(reverse_edges, parent)
+        derived_at <- parent
         node <- as.character(log$from[[parent]])
         lineage_nodes <- c(lineage_nodes, node)
     }
@@ -942,13 +973,84 @@ get_operation_log <- function(object) {
     )
 }
 
+# Replay of a virtual assay starts from its nearest stored ancestor as stored
+# now. Reject it when that ancestor was changed in place after the next lineage
+# node was derived from it: its data no longer match the recorded lineage.
+.pb_assert_replay_source_current <- function(object, assay) {
+    log <- get_operation_log(object)
+    nodes <- .pb_lineage_from_log(object, assay)$nodes
+    stored <- which(nodes %in% names(object))
+    if (!length(stored) || stored[[1L]] == 1L) {
+        return(invisible(NULL))
+    }
+    source <- nodes[[stored[[1L]]]]
+    derived <- nodes[[stored[[1L]] - 1L]]
+    derived_at <- .pb_lineage_parent_edge(log, derived)
+    self_rows <- which(
+        as.character(log$from) == source & as.character(log$to) == source
+    )
+    later <- .pb_unique_log_edges(log, self_rows)
+    later <- later[later > derived_at]
+    if (length(later)) {
+        stop(
+            "Virtual assay '",
+            assay,
+            "' no longer matches its recorded lineage: stored assay '",
+            source,
+            "' was changed in place by '",
+            as.character(log$step[[later[[1L]]]]),
+            "' after '",
+            derived,
+            "' was derived from it. Derive it again under a new name, or ",
+            "apply in-place operations before deriving assays.",
+            call. = FALSE
+        )
+    }
+    invisible(NULL)
+}
+
+# The stored assay that `assay` is read or replayed from, or NA.
+.pb_replay_source <- function(object, assay) {
+    if (assay %in% names(object)) {
+        return(assay)
+    }
+    nodes <- .pb_lineage_from_log(object, assay)$nodes
+    nodes[nodes %in% names(object)][1L]
+}
+
+# Virtual targets replayed from `assays` (`replayed`), and these with every
+# assay derived from them (`removed`), in log order.
+.pb_inplace_dependents <- function(object, assays) {
+    log <- get_operation_log(object)
+    targets <- unique(as.character(log$to))
+    replayed <- Filter(
+        function(target) .pb_replay_source(object, target) %in% assays,
+        setdiff(targets, names(object))
+    )
+    removed <- replayed
+    repeat {
+        derived <- as.character(log$to[as.character(log$from) %in% removed])
+        derived <- setdiff(derived, removed)
+        if (!length(derived)) {
+            break
+        }
+        removed <- c(removed, derived)
+    }
+    list(replayed = replayed, removed = intersect(targets, removed))
+}
+
 #' Retrieve resolved operation-log lineage for one assay
 #'
 #' Returns the selected assay's recorded operations in order from its lineage
-#' root to the assay. The traversal uses the same parent, duplicate-edge, and
-#' cycle rules as [get_chain()]. In-place operations are included after their
-#' node's parent operation, in log order, with identical stable edges included
-#' only once. Ambiguous parent origins or cyclic lineage cause an error.
+#' root to the assay, including level-changing operations such as those of
+#' [pb_add_level()] and [pb_aggregate_level()]. The traversal uses the same
+#' parent, duplicate-edge, and cycle rules as [get_chain()]. In-place
+#' operations are included after their node's parent operation, in log order,
+#' with identical stable edges included only once. An ancestor's in-place
+#' operation is included only if it was logged before the next assay of the
+#' lineage was derived from that ancestor; later ones never reached the
+#' selected assay's data. Subset records ([ProBatchFeatures-subset]) are
+#' omitted. Ambiguous parent origins or cyclic lineage cause an error.
 #'
 #' This accessor reads metadata only. It does not replay transformations,
 #' require registered or available providers, or modify `object`. A recorded
@@ -1023,15 +1125,31 @@ pb_assay_lineage <- function(object, assay = NULL) {
     list(root = lineage$root, operations = operations)
 }
 
+# A pipeline name covers the selected assay's level: its base is the target of
+# the last level-changing lineage edge (or the root), followed by later steps.
 .pb_pipeline_tokens <- function(object, assay) {
     lineage <- .pb_lineage_from_log(object, assay)
-    root <- .pb_assay_parts(lineage$root)
-    root_tokens <- rev(strsplit(
-        root$pipeline,
+    log <- get_operation_log(object)
+    level <- function(name) {
+        if (grepl("::", name, fixed = TRUE)) sub("::.*$", "", name) else "feature"
+    }
+    base <- lineage$root
+    steps <- lineage$steps
+    for (index in rev(seq_along(lineage$edges))) {
+        edge <- lineage$edges[[index]]
+        to <- as.character(log$to[[edge]])
+        if (!identical(level(as.character(log$from[[edge]])), level(to))) {
+            base <- to
+            steps <- steps[-seq_len(index)]
+            break
+        }
+    }
+    base_tokens <- rev(strsplit(
+        .pb_assay_parts(base)$pipeline,
         "_on_",
         fixed = TRUE
     )[[1L]])
-    c(root_tokens, lineage$steps)
+    c(base_tokens, steps)
 }
 
 #' Retrieve operation chain as vector or single string
@@ -1041,11 +1159,20 @@ pb_assay_lineage <- function(object, assay = NULL) {
 #' @param as_string logical(1). if `TRUE` returns the chain as a single string
 #'   of the form `"combat_on_mediannorm_on_log"`.
 #' @param assay Optional assay identifier. When supplied, derive that assay's
-#'   lineage from operation-log edges. When `NULL`, return the
-#'   legacy global `chain` slot.
+#'   lineage from operation-log edges, as [pb_assay_lineage()] does. When
+#'   `NULL`, return the legacy global `chain` slot.
 #' @return Character vector or string describing the processing chain.
 #' @details Logged lineage is validated before a chain is returned. Ambiguous
 #'   or cyclic lineage causes an error, including when `assay = NULL`.
+#'
+#'   An assay's chain covers its complete lineage across levels, including
+#'   level-changing steps such as `add_level(protein)_byVar` from
+#'   [pb_add_level()] or `aggregate_ProteinID` from [pb_aggregate_level()].
+#'   It includes the assay's own in-place operations, but not subset records
+#'   ([ProBatchFeatures-subset]). An ancestor's in-place
+#'   operations are included only if they were logged before the next assay of
+#'   the lineage was derived from that ancestor, because later ones did not
+#'   change the assay's data.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 get_chain <- function(object, as_string = FALSE, assay = NULL) {
@@ -1092,7 +1219,17 @@ get_chain <- function(object, as_string = FALSE, assay = NULL) {
 #' @param assay character(1) assay name; defaults to current assay
 #' @return character(1) pipeline string like
 #'   `"combat_on_medianNorm_on_log2_on_raw"` or `"raw"`
-#' @details The operation-log lineage must be unambiguous and acyclic.
+#' @details The name covers the selected assay's level. It starts from the
+#'   pipeline of the assay created by the last level-changing operation, such
+#'   as [pb_add_level()] or [pb_aggregate_level()], or of the lineage root when
+#'   no operation changes level. Later steps follow, most recent first, joined
+#'   by `_on_`. In-place operations count as in [get_chain()]. For example, a
+#'   protein assay added from precursors as `protein::raw`, filtered in place,
+#'   then log-transformed, normalized, and corrected is named
+#'   `"combat_on_medianNorm_on_log2_on_filterNA_on_raw"`. Use [get_chain()] or
+#'   [pb_assay_lineage()] for the complete lineage across levels.
+#'
+#'   The operation-log lineage must be unambiguous and acyclic.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 pb_pipeline_name <- function(object, assay = pb_current_assay(object)) {
@@ -1286,10 +1423,11 @@ pb_current_assay <- function(object) {
     object,
     assay,
     name = "intensity",
-    visited = character()
+    visited = character(),
+    derived_at = Inf
 ) {
     if (!length(visited)) {
-        .pb_lineage_from_log(object, assay)
+        .pb_assert_replay_source_current(object, assay)
     }
 
     if (assay %in% visited) {
@@ -1334,7 +1472,8 @@ pb_current_assay <- function(object) {
         object,
         from_assay,
         name,
-        c(visited, assay)
+        c(visited, assay),
+        derived_at = idx
     )
     if (is.null(base)) {
         stop(
@@ -1356,18 +1495,48 @@ pb_current_assay <- function(object) {
     )
     self_matches <- matches[as.character(log$from[matches]) == assay]
     self_matches <- .pb_unique_log_edges(log, self_matches)
+    self_matches <- self_matches[self_matches < derived_at]
+    col_data <- base$colData
     for (self_index in self_matches) {
         self_entry <- log[self_index, , drop = FALSE]
+        if (.pb_is_subset_event(log, self_index)) {
+            selected <- .pb_replay_subset(matrix, col_data, self_entry, assay)
+            matrix <- selected$matrix
+            col_data <- selected$colData
+            next
+        }
         matrix <- .pb_apply_logged_step(
             matrix,
             self_entry$step[[1]],
             self_entry$fun[[1]],
             self_entry$params[[1]] %||% list(),
             pkg = self_entry$pkg[[1]],
-            sample_annotation = base$colData
+            sample_annotation = col_data
         )
     }
-    list(matrix = matrix, colData = base$colData)
+    list(matrix = matrix, colData = col_data)
+}
+
+# Apply a recorded subset event of `assay` to its replayed data and samples.
+.pb_replay_subset <- function(matrix, col_data, entry, assay) {
+    retained <- entry$params[[1L]]$retained
+    samples <- entry$step[[1L]] == .pb_subset_steps[["samples"]]
+    available <- if (samples) colnames(matrix) else rownames(matrix)
+    if (!all(retained %in% available)) {
+        stop(
+            "The recorded subset of '",
+            assay,
+            "' does not match its replayed data.",
+            call. = FALSE
+        )
+    }
+    if (samples) {
+        return(list(
+            matrix = matrix[, retained, drop = FALSE],
+            colData = col_data[retained, , drop = FALSE]
+        ))
+    }
+    list(matrix = matrix[retained, , drop = FALSE], colData = col_data)
 }
 
 .pb_assay_payload <- function(object, assay_name, name = "intensity") {
@@ -1403,6 +1572,16 @@ pb_current_assay <- function(object) {
         stop("Unable to retrieve colData for assay '", assay, "'.")
     }
     payload$colData
+}
+
+# rowData of the stored assay that `assay` is read or replayed from, selected
+# by identifier for `features`, which are a subset of that assay's features.
+.pb_rowdata_for_assay <- function(object, assay, features) {
+    source <- .pb_replay_source(object, assay)
+    if (is.null(features) || is.na(source)) {
+        return(NULL)
+    }
+    rowData(object[[source]])[features, , drop = FALSE]
 }
 
 .pb_enrich_step_params <- function(
@@ -1511,7 +1690,10 @@ pb_current_assay <- function(object) {
 #' Stored assays are read directly. A virtual target recorded in the operation
 #' log is replayed through its recorded canonical step and provider; replay
 #' fails with guidance if that provider is no longer registered or available.
-#' Ambiguous or cyclic operation-log lineage also causes an error.
+#' Replay also fails if the stored assay it starts from was changed in place
+#' or subset after the virtual target was derived from it, because the stored
+#' data no longer match the recorded lineage. Ambiguous or cyclic
+#' operation-log lineage also causes an error.
 #' @md
 #' @param object A `ProBatchFeatures` object.
 #' @param assay Assay identifier to extract; defaults to the current assay.
@@ -1652,6 +1834,9 @@ pb_as_wide <- function(
 
     if (nrow(object@oplog)) {
         target_rows <- which(as.character(object@oplog$to) == to)
+        if (self_edge) {
+            target_rows <- .pb_edge_candidates(object@oplog, target_rows, step)
+        }
         exact_rows <- target_rows[vapply(
             target_rows,
             function(index) {
@@ -1731,7 +1916,9 @@ pb_as_wide <- function(
         pkg = pkg
     )
     object@oplog <- rbind(object@oplog, entry)
-    object@chain <- c(object@chain, step)
+    if (!.pb_is_subset_event(entry, 1L)) {
+        object@chain <- c(object@chain, step)
+    }
     object
 }
 
@@ -1908,6 +2095,11 @@ pb_as_wide <- function(
             }
             se <- SummarizedExperiment(
                 assays = list(intensity = materialized),
+                rowData = .pb_rowdata_for_assay(
+                    object,
+                    from_data,
+                    rownames(result_matrix)
+                ),
                 colData = source_col_data
             )
             if (isTRUE(result_parts$structured)) {
@@ -2072,12 +2264,18 @@ pb_as_wide <- function(
 #'   When a step returns [pb_step_result()] and its assay is materialized, the
 #'   result's artifacts are available through [pb_step_artifacts()]. Step
 #'   results must retain all samples in input order; an input-ordered feature
-#'   subset is allowed.
+#'   subset is allowed. A stored result keeps the `rowData` of the stored
+#'   assay its input is read or replayed from, for the retained features.
 #'   Before each step is invoked, its input must satisfy [pb_validate_matrix()],
 #'   including matrices passed from earlier steps. Unnamed or blank identifiers
 #'   and matrix-like inputs such as `DelayedMatrix` now cause an error before
 #'   the method runs. Missing and nonfinite values remain subject to the
 #'   method's own policies.
+#'
+#'   A virtual target cannot be retried or used as `from` once the stored
+#'   assay it is replayed from was changed in place or subset after the target
+#'   was derived; derive it again under a new name, for example from an assay
+#'   filtered with `inplace = FALSE`.
 #'
 #' @example inst/examples/ProBatchFeatures-basic.R
 #'
@@ -2187,9 +2385,15 @@ pb_transform <- function(
 #'
 #' The result is always materialized. A matching one-step virtual target may
 #' become stored without replaying `step`; a virtual target with additional
-#' in-place operations is rejected. A stored retry is idempotent only when its
-#' source, target, matrix, requested and canonical identities, registry owner,
-#' parameters, and artifacts are all identical. Any difference is a conflict.
+#' in-place operations is rejected, as is one whose stored source was changed
+#' in place or subset after the target was derived. A stored retry is
+#' idempotent only
+#' when its source, target, matrix, requested and canonical identities,
+#' registry owner, parameters, and artifacts are all identical. Any difference
+#' is a conflict.
+#'
+#' The stored assay keeps the `rowData` of the stored assay that `from` is
+#' read or replayed from, for the retained features.
 #'
 #' @param object A `ProBatchFeatures` object.
 #' @param from Stored or virtual source assay identifier.
@@ -2389,15 +2593,30 @@ pb_eval <- function(
 # ---------------------------
 
 #' Aggregate features (e.g., peptide -> protein) and store as new level
+#'
+#' Summarizes a stored assay with [QFeatures::aggregateFeatures()] and links
+#' the new assay to its source. The summarized values are stored in the
+#' `intensity` entry that proBatch functions read; the QFeatures count of
+#' aggregated non-missing features per sample is kept in the `aggcounts`
+#' entry.
+#'
+#' The target `<new_level>::<new_pipeline>` shares the result namespace of
+#' stored assays and operation-log targets. An exact retry with identical
+#' data and lineage returns `object` unchanged; any other collision is an
+#' error, so choose a different `new_level` or `new_pipeline`.
+#'
 #' @param object ProBatchFeatures
-#' @param from assay name (e.g., "peptide::raw")
+#' @param from Name of a stored assay (e.g., "peptide::raw").
 #' @param feature_var name of a column in rowData(from) holding group
-#'   labels (e.g. protein IDs)
+#'   labels (e.g. protein IDs). Assays stored by [pb_transform()] or
+#'   [pb_materialize_step_result()] keep the rowData of their source assay.
 #' @param fun summarization function (e.g., matrixStats::colMedians), or name
 #' @param new_level new level label (e.g., "protein")
 #' @param new_pipeline optional pipeline name (default carries over from 'from')
-#' @return ProBatchFeatures with an additional aggregated assay appended
+#' @return ProBatchFeatures with an additional aggregated assay appended, or
+#'   `object` unchanged for an exact retry.
 #' @example inst/examples/ProBatchFeatures-basic.R
+#' @md
 #' @export
 pb_aggregate_level <- function(
     object,
@@ -2408,29 +2627,63 @@ pb_aggregate_level <- function(
     new_pipeline = NULL
 ) {
     stopifnot(is(object, "ProBatchFeatures"))
-    # Let QFeatures handle both aggregation and linkage book-keeping
+    if (!(from %in% names(object))) {
+        stop("Assay '", from, "' is not stored in the object.", call. = FALSE)
+    }
     from_parts <- strsplit(from, "::", fixed = TRUE)[[1]]
     from_pipeline <- if (length(from_parts) >= 2) from_parts[2] else "raw"
     pipeline <- new_pipeline %||% from_pipeline
     to <- .pb_assay_name(new_level, pipeline)
+    .pb_assay_parts(to, strict = TRUE)
+    step <- paste0("aggregate_", feature_var)
+    fun_name <- if (is.character(fun)) fun else "aggregate"
+    params <- list(fcol = feature_var)
 
-    obj <- aggregateFeatures(
-        object,
-        i = from,
+    # QFeatures names the summarized values "assay"; proBatch reads "intensity".
+    aggregated <- aggregateFeatures(
+        object[[from]],
         fcol = feature_var,
-        name = to,
         fun = fun
     )
-    # Log the step
-    obj <- .pb_add_log_entry(
-        obj,
-        step = paste0("aggregate_", feature_var),
-        fun = if (is.character(fun)) fun else "aggregate",
+    assayNames(aggregated)[[1L]] <- "intensity"
+
+    retry_status <- tryCatch(
+        .pb_target_retry_status(
+            object = object,
+            to = to,
+            from = from,
+            data = assay(aggregated, "intensity"),
+            step = step,
+            fun = fun_name,
+            params = params
+        ),
+        error = function(error) {
+            stop(
+                conditionMessage(error),
+                " Use a different `new_level` or `new_pipeline`.",
+                call. = FALSE
+            )
+        }
+    )
+    if (identical(retry_status, "stored_idempotent")) {
+        return(object)
+    }
+    object <- addAssay(object, aggregated, name = to)
+    object <- addAssayLink(
+        object,
         from = from,
         to = to,
-        params = list(fcol = feature_var)
+        varFrom = feature_var,
+        varTo = feature_var
     )
-    obj
+    .pb_add_log_entry(
+        object,
+        step = step,
+        fun = fun_name,
+        from = from,
+        to = to,
+        params = params
+    )
 }
 
 #' Add a new level from an external matrix and link to an existing assay
@@ -2451,7 +2704,8 @@ pb_aggregate_level <- function(
 #'   then its first occurrence).
 #' @param link_var rowData variable name to use for linking (e.g., "ProteinID")
 #' @param to_level e.g. "protein"
-#' @param to_pipeline optional pipeline name (default carries over from 'from')
+#' @param to_pipeline Pipeline name of the new assay. Defaults to the pipeline
+#'   of `from`, with a message if that is not `"raw"`.
 #' @param name Optional final assay name override in
 #'   `<level>::<pipeline>` form. Stored assays and virtual operation-log
 #'   targets share one result namespace. A stored-assay collision is accepted
@@ -2692,6 +2946,17 @@ pb_add_level <- function(
 
     se_new <- .pb_harmonize_colData(object, se_new, from_assay = from)
 
+    if (is.null(to_pipeline) && is.null(name) && from_pipeline != "raw") {
+        message(
+            "Assay '",
+            to,
+            "' reuses the pipeline of '",
+            from,
+            "'; supply `to_pipeline` or `name` if `new_matrix` was ",
+            "processed differently."
+        )
+    }
+
     # ----- Add assay -----
     object <- addAssay(object, se_new, name = to)
 
@@ -2800,37 +3065,148 @@ pb_add_level <- function(
     new("ProBatchFeatures", out, chain = from@chain, oplog = from@oplog)
 }
 
-#' Subset `ProBatchFeatures` objects without dropping metadata.
+# Subsets made inside an operation that logs its own step are not recorded.
+.pb_subset_recording <- new.env(parent = emptyenv())
+.pb_subset_recording$enabled <- TRUE
+
+.pb_without_subset_records <- function(expr) {
+    enabled <- .pb_subset_recording$enabled
+    .pb_subset_recording$enabled <- FALSE
+    on.exit(.pb_subset_recording$enabled <- enabled, add = TRUE)
+    expr
+}
+
+# Return `after` as a ProBatchFeatures object that records, for each stored
+# assay of `before`, the identifiers kept on every axis the subset changed.
+.pb_record_subsets <- function(before, after) {
+    after <- .as_ProBatchFeatures(after, from = before)
+    if (!.pb_subset_recording$enabled) {
+        return(after)
+    }
+    for (assay in intersect(names(after), names(before))) {
+        kept <- dimnames(after[[assay]])
+        changed <- !mapply(identical, kept, dimnames(before[[assay]]))
+        for (axis in which(changed)) {
+            after <- .pb_add_log_entry(
+                after,
+                step = .pb_subset_steps[[axis]],
+                fun = "[",
+                from = assay,
+                to = assay,
+                params = list(retained = kept[[axis]])
+            )
+        }
+    }
+    after
+}
+
+# Shared method bodies: subset with the inherited method, then record.
+.pb_subset_brackets <- function(x, i, j, k, ..., drop = TRUE) {
+    out <- callNextMethod(x = x, i = i, j = j, k = k, ..., drop = drop)
+    .pb_record_subsets(x, out)
+}
+
+.pb_subset_by <- function(x, y) {
+    out <- callNextMethod()
+    .pb_record_subsets(x, out)
+}
+
+.pb_subset_by_with_dots <- function(x, y, ...) {
+    out <- callNextMethod()
+    .pb_record_subsets(x, out)
+}
+
+#' Subset `ProBatchFeatures` objects and record the change
 #'
-#' Ensures the `[` method returns a `ProBatchFeatures` instance so the
-#' subclass-specific slots remain available after subsetting.
+#' Subsetting keeps the `ProBatchFeatures` class, operation log, and chain,
+#' also with feature names, [QFeatures::subsetByFeature()], and the
+#' MultiAssayExperiment `subsetByColData()`, `subsetByColumn()`, and
+#' `subsetByRow()`.
+#'
+#' Each change to the features or samples of a stored assay is logged as a
+#' `"subset_features"` or `"subset_samples"` record with the kept identifiers
+#' in `params$retained`; selecting assays with `k` is not logged. These
+#' records are omitted by [get_chain()], [pb_pipeline_name()], and
+#' [pb_assay_lineage()]. Virtual (unstored) assays derived before a subset can
+#' no longer be replayed, so subset before transforming or store them first;
+#' [pb_subset_samples()] checks for them.
 #'
 #' @param x A `ProBatchFeatures` object.
-#' @param i Row indices passed to the underlying `QFeatures` subset.
-#' @param j Column indices passed to the underlying `QFeatures` subset.
+#' @param i Feature indices or names passed to the underlying `QFeatures`
+#'   subset.
+#' @param j Sample indices passed to the underlying `QFeatures` subset.
 #' @param k Assay indices passed to the underlying `QFeatures` subset.
+#' @param y Feature or sample selection passed to the inherited method.
 #' @param ... Additional arguments forwarded to the next method.
 #' @param drop Logical flag controlling dimension dropping; defaults to `TRUE`.
 #'
 #' @return A `ProBatchFeatures` object containing the requested subset.
 #' @rdname ProBatchFeatures-subset
 #' @aliases ProBatchFeatures-subset [,ProBatchFeatures,ANY,ANY,ANY-method
+#' @importFrom MultiAssayExperiment subsetByColData subsetByColumn subsetByRow
+#' @importClassesFrom S4Vectors List
 #' @export
 #' @md
 setMethod(
     "[",
     c("ProBatchFeatures", "ANY", "ANY", "ANY"),
-    function(x, i, j, k, ..., drop = TRUE) {
-        out <- callNextMethod(
-            x = x,
-            i = i,
-            j = j,
-            k = k,
-            ...,
-            drop = drop
-        )
-        .as_ProBatchFeatures(out, from = x)
-    }
+    .pb_subset_brackets
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "[",
+    c("ProBatchFeatures", "character", "ANY", "ANY"),
+    .pb_subset_brackets
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "subsetByFeature",
+    c("ProBatchFeatures", "character"),
+    .pb_subset_by_with_dots
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod("subsetByColData", c("ProBatchFeatures", "ANY"), .pb_subset_by)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "subsetByColData",
+    c("ProBatchFeatures", "character"),
+    .pb_subset_by
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod("subsetByColumn", c("ProBatchFeatures", "ANY"), .pb_subset_by)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "subsetByRow",
+    c("ProBatchFeatures", "ANY"),
+    .pb_subset_by_with_dots
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "subsetByRow",
+    c("ProBatchFeatures", "list"),
+    .pb_subset_by_with_dots
+)
+
+#' @rdname ProBatchFeatures-subset
+#' @export
+setMethod(
+    "subsetByRow",
+    c("ProBatchFeatures", "List"),
+    .pb_subset_by_with_dots
 )
 
 #' Subset samples using `ProBatchFeatures` metadata.
@@ -2845,6 +3221,12 @@ setMethod(
 #' @param subset_by Character scalar naming the metadata column used for
 #'   filtering. Defaults to `sample_id_col`.
 #' @param subset_values Values to retain from `subset_by`.
+#' @param force If `TRUE`, remove the virtual assays the subset would
+#'   invalidate, and the assays derived from them, instead of failing; see
+#'   [pb_filterNA()]. Default: `FALSE`.
+#'
+#' @details The samples kept in each changed assay are recorded in the
+#'   operation log; see [ProBatchFeatures-subset].
 #'
 #' @return A `ProBatchFeatures` object restricted to the selected samples.
 #' @examples
@@ -2872,7 +3254,8 @@ pb_subset_samples <- function(
     object,
     sample_id_col = "FullRunName",
     subset_by = sample_id_col,
-    subset_values
+    subset_values,
+    force = FALSE
 ) {
     if (!is(object, "ProBatchFeatures")) {
         stop("`object` must be a `ProBatchFeatures` object.", call. = FALSE)
@@ -2917,7 +3300,19 @@ pb_subset_samples <- function(
     }
 
     keep <- sample_annotation[[subset_by]] %in% subset_values
-    object[, keep, , drop = FALSE]
+    kept <- rownames(colData(object))[keep]
+    selected <- object[, kept, , drop = FALSE]
+    changed <- Filter(
+        function(assay) {
+            !identical(colnames(selected[[assay]]), colnames(object[[assay]]))
+        },
+        names(object)
+    )
+    guarded <- .pb_guard_inplace(object, changed, force, "pb_subset_samples")
+    if (!length(guarded$removed)) {
+        return(selected)
+    }
+    guarded$object[, kept, , drop = FALSE]
 }
 
 # ---------------------------
@@ -2926,65 +3321,21 @@ pb_subset_samples <- function(
 setMethod("show", "ProBatchFeatures", function(object) {
     callNextMethod()
     log <- get_operation_log(object)
-    if (!length(object@chain)) {
-        cat("  Processing chain: unprocessed data (raw) \n")
-    } else {
-        cat("  Processing chain:\n")
-        ch_lines <- paste(
-            utils::capture.output(print(noquote(object@chain))),
-            collapse = "; "
-        )
-        cat("  ", ch_lines, "\n", sep = "")
+    if (!nrow(log)) {
+        cat("  Processing chain: unprocessed data (raw)\n")
+        return(invisible(NULL))
     }
-    if (nrow(log)) {
-        # for each level, show recorded chains from operation
-        # log, from "raw" to latest
-        # all operations stored in oplog should be printed - grouped by
-        # level (peptide/protein/...)
-        .split_level_pipe <- function(x) {
-            x <- as.character(x)
-            parts <- strsplit(x, "::", fixed = TRUE)
-            lvl <- vapply(
-                parts,
-                function(p) if (length(p) >= 2) p[1] else NA_character_,
-                character(1)
-            )
-            pipe <- vapply(
-                parts,
-                function(p) if (length(p) >= 2 && nzchar(p[2])) p[2] else p[1],
-                character(1)
-            )
-            list(level = lvl, pipeline = pipe)
+    cat("  Processing chain per stored assay:\n")
+    for (assay in names(object)) {
+        steps <- get_chain(object, assay = assay)
+        if (!length(steps)) {
+            steps <- "unprocessed"
         }
-        from_lp <- .split_level_pipe(log$from)
-        to_lp <- .split_level_pipe(log$to)
-        levels <- unique(stats::na.omit(c(from_lp$level, to_lp$level)))
-
-        n_tokens <- function(s) length(strsplit(s, "_on_", fixed = TRUE)[[1]])
-
-        for (lvl in levels) {
-            pipes_from <- from_lp$pipeline[from_lp$level == lvl]
-            pipes_to <- to_lp$pipeline[to_lp$level == lvl]
-            chains <- unique(c(pipes_from, pipes_to))
-            chains <- chains[chains != "raw" & !is.na(chains) & nzchar(chains)]
-            chains <-
-                chains[order(vapply(chains, n_tokens, integer(1)), chains)]
-            if (length(chains)) {
-                cat(
-                    "   - ",
-                    lvl,
-                    ": ",
-                    paste(chains, collapse = ", "),
-                    "\n",
-                    sep = ""
-                )
-            }
-        }
-        cat(
-            "  Steps logged: ",
-            nrow(log),
-            " (see get_operation_log())\n",
-            sep = ""
-        )
+        cat("   ", assay, ": ", paste(steps, collapse = " -> "), "\n", sep = "")
     }
+    virtual <- setdiff(as.character(log$to), names(object))
+    if (length(virtual)) {
+        cat("  Virtual targets: ", toString(virtual), "\n", sep = "")
+    }
+    cat("  Steps logged: ", nrow(log), " (see get_operation_log())\n", sep = "")
 })

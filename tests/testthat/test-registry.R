@@ -548,3 +548,29 @@ test_that("registry rejects malformed metadata without mutation", {
 
     expect_identical(pb_list_steps(), before)
 })
+
+test_that("registry rejects the reserved subset step names", {
+    provider <- "stats"
+    on.exit(pb_unregister_steps(provider), add = TRUE)
+    step_fun <- function(m) m
+    before <- pb_list_steps(details = TRUE)
+
+    for (reserved in c("subset_features", "subset_samples")) {
+        expect_error(
+            pb_register_step(reserved, step_fun, package = provider),
+            "are reserved for subset records",
+            fixed = TRUE
+        )
+        expect_error(
+            pb_register_step(
+                "registry_reserved",
+                step_fun,
+                package = provider,
+                aliases = reserved
+            ),
+            "are reserved for subset records",
+            fixed = TRUE
+        )
+    }
+    expect_identical(pb_list_steps(details = TRUE), before)
+})

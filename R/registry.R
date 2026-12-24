@@ -194,7 +194,8 @@
 #' rejected; refresh a provider with [pb_unregister_steps()]
 #' followed by registration.
 #'
-#' @param name One non-missing, non-empty canonical step name.
+#' @param name One non-missing, non-empty canonical step name. The names
+#'   `"subset_features"` and `"subset_samples"` are reserved, also as aliases.
 #' @param fun Function implementing the step. It receives a numeric matrix as
 #'   its first argument and may declare a `sample_annotation` argument. It must
 #'   return a numeric matrix or a [pb_step_result()].
@@ -232,6 +233,14 @@ pb_register_step <- function(
 
     if (name %in% aliases) {
         stop("`aliases` must not contain the canonical `name`.", call. = FALSE)
+    }
+    if (any(c(name, aliases) %in% .pb_subset_steps)) {
+        stop(
+            "The step names ",
+            paste(shQuote(.pb_subset_steps), collapse = " and "),
+            " are reserved for subset records.",
+            call. = FALSE
+        )
     }
 
     record <- list(

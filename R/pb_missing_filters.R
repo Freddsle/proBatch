@@ -44,6 +44,9 @@
 #'   passes in at least one group).
 #' @param ... Additional parameters forwarded to the underlying
 #'   `QFeatures` method where applicable.
+#' @param force If `TRUE`, remove the virtual assays an in-place change would
+#'   invalidate, and the assays derived from them, instead of failing; see
+#'   Details. Default: `FALSE`.
 #' @return `pb_zeroIsNA()`, `pb_infIsNA()`, `pb_filterNA()` and
 #'   `pb_groupfilterNA()` return the updated `ProBatchFeatures` object. For one
 #'   assay, `pb_nNA()` returns the corresponding `QFeatures::nNA()` result (a
@@ -59,6 +62,13 @@
 #'   replaces the assay directly and may remove affected links when feature
 #'   rows change; QFeatures warns when this occurs. Use `inplace = FALSE` to
 #'   keep existing links unchanged.
+#'
+#'   Virtual (unstored) assays, such as the default `log2` step of
+#'   [pb_transform()], are recomputed from the stored assay they come from.
+#'   Changing that assay in place would invalidate them, so the call stops
+#'   with an error listing them. Run these helpers before transforming, filter
+#'   with `inplace = FALSE`, or store those assays first
+#'   (`pb_transform(..., store_fast_steps = TRUE)`).
 #' @examples
 #' values <- matrix(
 #'     c(0, 1, 2, Inf, 4, 5, 6, 7, 8),
@@ -95,9 +105,12 @@ NULL
     fun,
     step,
     params,
+    force,
     fun_name = step
 ) {
-    for (nm in assays) {
+    guarded <- .pb_guard_inplace(object, assays, force, paste0("pb_", step))
+    object <- guarded$object
+    for (nm in guarded$assays) {
         prior <- object
         object <- do.call(fun, c(list(object, i = nm), params))
         object <- .as_ProBatchFeatures(object, from = prior)
@@ -113,9 +126,85 @@ NULL
     object
 }
 
+# Run before `assays` are changed in place. Virtual assays replayed from them
+# would be invalidated: stop, or with `force` remove them and the assays
+# derived from them. Returns the object, the remaining `assays`, and the
+# removed names.
+.pb_guard_inplace <- function(object, assays, force, caller, inplace = TRUE) {
+    if (!is.logical(force) || length(force) != 1L || is.na(force)) {
+        stop("`force` must be TRUE or FALSE.", call. = FALSE)
+    }
+    removed <- character()
+    if (inplace) {
+        dependents <- .pb_inplace_dependents(object, assays)
+        removed <- dependents$removed
+    }
+    if (!length(removed)) {
+        return(list(object = object, assays = assays, removed = removed))
+    }
+    quoted <- function(names) paste(shQuote(names), collapse = ", ")
+    stored <- intersect(removed, names(object))
+    if (!force) {
+        including <- if (length(stored)) {
+            paste0(", including stored assays ", quoted(stored))
+        }
+        stop(
+            "`",
+            caller,
+            "()` would change stored assays that virtual assays are replayed ",
+            "from, so these would no longer match their recorded lineage: ",
+            quoted(dependents$replayed),
+            ". Apply in-place operations before transforming, use ",
+            "`inplace = FALSE` (filters only), or store them first with ",
+            "`pb_transform(..., store_fast_steps = TRUE)`. If the change is ",
+            "needed, rerun with `force = TRUE` to remove them and the assays ",
+            "derived from them",
+            including,
+            ".",
+            call. = FALSE
+        )
+    }
+    message(
+        "`",
+        caller,
+        "()` removed ",
+        quoted(removed),
+        ": virtual assays replayed from the changed assays and the assays ",
+        "derived from them."
+    )
+    list(
+        object = .pb_remove_assays(object, removed),
+        assays = setdiff(assays, stored),
+        removed = removed
+    )
+}
+
+# Remove stored or virtual assays from the object and the operation log. The
+# legacy chain slot is kept.
+.pb_remove_assays <- function(object, assays) {
+    stored <- names(object) %in% assays
+    if (any(stored)) {
+        # MultiAssayExperiment reports dropped assays; callers report them.
+        object <- withCallingHandlers(
+            object[,, !stored, drop = FALSE],
+            message = function(condition) invokeRestart("muffleMessage"),
+            warning = function(condition) {
+                text <- conditionMessage(condition)
+                if (grepl("'experiments' dropped", text, fixed = TRUE)) {
+                    invokeRestart("muffleWarning")
+                }
+            }
+        )
+    }
+    log <- get_operation_log(object)
+    object@oplog <- log[!(as.character(log$to) %in% assays), , drop = FALSE]
+    methods::validObject(object)
+    object
+}
+
 #' @rdname pb_missing_helpers
 #' @export
-pb_zeroIsNA <- function(object, pbf_name = names(object), ...) {
+pb_zeroIsNA <- function(object, pbf_name = names(object), ..., force = FALSE) {
     stopifnot(is(object, "ProBatchFeatures"))
     assays <- .pb_require_materialised_assays(object, pbf_name)
     params <- .pb_collect_missing_params(list(...), forbidden = "i")
@@ -125,13 +214,14 @@ pb_zeroIsNA <- function(object, pbf_name = names(object), ...) {
         assays = assays,
         fun = zeroIsNA,
         step = "zeroIsNA",
-        params = params
+        params = params,
+        force = force
     )
 }
 
 #' @rdname pb_missing_helpers
 #' @export
-pb_infIsNA <- function(object, pbf_name = names(object), ...) {
+pb_infIsNA <- function(object, pbf_name = names(object), ..., force = FALSE) {
     stopifnot(is(object, "ProBatchFeatures"))
     assays <- .pb_require_materialised_assays(object, pbf_name)
     params <- .pb_collect_missing_params(list(...), forbidden = "i")
@@ -140,7 +230,8 @@ pb_infIsNA <- function(object, pbf_name = names(object), ...) {
         assays = assays,
         fun = infIsNA,
         step = "infIsNA",
-        params = params
+        params = params,
+        force = force
     )
 }
 
@@ -215,7 +306,8 @@ pb_filterNA <- function(
     pbf_name = NULL,
     inplace = FALSE,
     final_name = NULL,
-    ...
+    ...,
+    force = FALSE
 ) {
     stopifnot(is(object, "ProBatchFeatures"))
     stopifnot(is.logical(inplace), length(inplace) == 1L)
@@ -243,20 +335,26 @@ pb_filterNA <- function(
     } else if (!is.null(final_name)) {
         warning("`final_name` is ignored when `inplace = TRUE`.")
     }
+    guarded <- .pb_guard_inplace(object, assays, force, "pb_filterNA", inplace)
+    object <- guarded$object
+    assays <- guarded$assays
 
     for (idx in seq_along(assays)) {
         nm <- assays[[idx]]
         message("Processing assay:", nm)
         message("  Features before filtering:\t", length(object[[nm]]))
+        # QFeatures filters by subsetting; log this as filterNA, not a subset.
+        filtered_obj <- .as_ProBatchFeatures(
+            .pb_without_subset_records(
+                do.call(filterNA, c(list(object, i = nm), params))
+            ),
+            from = object
+        )
         if (inplace) {
-            prior <- object
-            object <- do.call(filterNA, c(list(object, i = nm), params))
-            object <- .as_ProBatchFeatures(object, from = prior)
+            object <- filtered_obj
             to_nm <- nm
             message("  Features after filtering:\t", length(object[[nm]]))
         } else {
-            filtered_obj <- do.call(filterNA, c(list(object, i = nm), params))
-            filtered_obj <- .as_ProBatchFeatures(filtered_obj, from = object)
             filtered <- filtered_obj[[nm]]
             new_nm <- final_name[[idx]]
             log_params <- c(params, list(inplace = inplace))
@@ -305,7 +403,8 @@ pb_groupfilterNA <- function(
     inplace = FALSE,
     final_name = NULL,
     mask_failing = TRUE,
-    ...
+    ...,
+    force = FALSE
 ) {
     stopifnot(is(object, "ProBatchFeatures"))
     stopifnot(
@@ -385,6 +484,15 @@ pb_groupfilterNA <- function(
     } else if (!is.null(final_name)) {
         warning("`final_name` is ignored when `inplace = TRUE`.")
     }
+    guarded <- .pb_guard_inplace(
+        object,
+        assays,
+        force,
+        "pb_groupfilterNA",
+        inplace
+    )
+    object <- guarded$object
+    assays <- guarded$assays
 
     for (idx in seq_along(assays)) {
         nm <- assays[[idx]]

@@ -1280,6 +1280,26 @@ test_that("correct_batch_effects reports sample mismatches and orders survivors"
     expect_identical(colnames(corrected), c("s3", "s2"))
 })
 
+test_that("correct_batch_effects rejects limma details before correction", {
+    input <- matrix(seq_len(12), 2,
+        dimnames = list(c("f1", "f2"), paste0("s", seq_len(6))))
+    annotation <- data.frame(FullRunName = colnames(input),
+        MS_batch = rep(c("b1", "b2"), each = 3), order = seq_len(6))
+    calls <- 0L
+    testthat::local_mocked_bindings(removeBatchEffect = function(x, ...) {
+        calls <<- calls + 1L
+        x
+    }, .package = "proBatch")
+    for (continuous_func in list(NULL, "loess_regression")) {
+        expect_error(correct_batch_effects(input, annotation, format = "wide",
+            continuous_func = continuous_func,
+            discrete_func = "removeBatchEffect", details = TRUE),
+            "`details = TRUE` is not supported by correct_batch_effects()",
+            fixed = TRUE)
+    }
+    expect_identical(calls, 0L)
+})
+
 
 test_that("limma details preserve native complete and partial numerical results with one fit", {
     samples <- paste0("s", seq_len(9))
@@ -1412,4 +1432,30 @@ test_that("limma details use positive weights after missing policies in wide and
     expect_equal(blocked$data, expected_blocked)
     expect_identical(blocked$support$features$n_observed, c(4L, 8L))
     expect_identical(blocked$support$features$rank, c(2L, 3L))
+})
+
+test_that("limma details return a plain data and support list in both formats", {
+    input <- matrix(cos(seq_len(24)) + seq_len(24), 3,
+        dimnames = list(paste0("f", seq_len(3)), paste0("s", seq_len(8))))
+    annotation <- data.frame(FullRunName = colnames(input),
+        MS_batch = factor(rep(c("b1", "b2"), each = 4)),
+        condition = factor(rep(c("C", "D"), 4)), row.names = colnames(input))
+
+    wide <- correct_with_removeBatchEffect(input, annotation, format = "wide",
+        covariates_cols = "condition", details = TRUE)
+    expect_identical(class(wide), "list")
+    expect_named(wide, c("data", "support"))
+    expect_true(is.matrix(wide$data))
+    expect_identical(wide$support$features$feature_id, rownames(input))
+
+    long_input <- data.frame(Feature = rep(rownames(input), times = ncol(input)),
+        FullRunName = rep(colnames(input), each = nrow(input)),
+        Intensity = as.vector(input))
+    long <- correct_with_removeBatchEffect(long_input, annotation,
+        feature_id_col = "Feature", format = "long",
+        covariates_cols = "condition", details = TRUE)
+    expect_identical(class(long), "list")
+    expect_named(long, c("data", "support"))
+    expect_s3_class(long$data, "data.frame")
+    expect_identical(long$support, wide$support)
 })

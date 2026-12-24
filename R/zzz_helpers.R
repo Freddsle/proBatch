@@ -2,8 +2,8 @@
     register_core_step <- function(
         name,
         fun,
+        label,
         aliases = character(),
-        label = name,
         kind = "transform"
     ) {
         pb_register_step(
@@ -31,12 +31,21 @@
         .pb_builtin_median_norm_step,
         label = "Median normalization"
     )
-    register_core_step("combat", .combat_matrix_step)
-    register_core_step("limmaRBE", .removeBatchEffect_matrix_step)
+    register_core_step(
+        "combat",
+        .combat_matrix_step,
+        label = "ComBat batch correction"
+    )
+    register_core_step(
+        "limmaRBE",
+        .removeBatchEffect_matrix_step,
+        label = "limma removeBatchEffect correction"
+    )
     register_core_step(
         "loessLimmaRBE",
         .loess_limmaRBE_matrix_step,
-        aliases = "loesslimmarbe"
+        aliases = "loesslimmarbe",
+        label = "LOESS drift and limma removeBatchEffect correction"
     )
     register_core_step(
         "imputeConstant",

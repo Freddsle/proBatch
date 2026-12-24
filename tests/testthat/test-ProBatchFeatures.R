@@ -608,6 +608,45 @@ test_that("pb_as_long reuses matrix_to_long and round-trips vs direct call", {
     expect_equal(long_a2[ord_a, , drop = FALSE], long_b2[ord_b, , drop = FALSE])
 })
 
+# Stored feature::raw and a stored log2 step with six samples in two groups.
+make_subset_pbf <- function(store_log2 = TRUE) {
+    values <- matrix(
+        as.numeric(1:24),
+        nrow = 4,
+        dimnames = list(paste0("f", 1:4), paste0("S", 1:6))
+    )
+    object <- suppressMessages(ProBatchFeatures(
+        values,
+        sample_annotation = data.frame(
+            Sample = colnames(values),
+            Group = rep(c("A", "B"), each = 3)
+        ),
+        sample_id_col = "Sample",
+        name = "raw"
+    ))
+    pb_transform(
+        object,
+        from = "feature::raw",
+        steps = "log2",
+        store_fast_steps = store_log2
+    )
+}
+
+# The subset records added to the log of `object`, one string per record.
+subset_records <- function(subset, object) {
+    log <- get_operation_log(subset)
+    added <- seq_len(nrow(log)) > nrow(get_operation_log(object))
+    paste(
+        as.character(log$to[added]),
+        as.character(log$step[added]),
+        vapply(
+            log$params[added],
+            function(params) paste(params$retained, collapse = ","),
+            character(1)
+        )
+    )
+}
+
 test_that("pb_subset_samples filters all assays using sample metadata", {
     pb_test_load_example_data()
 
@@ -660,7 +699,10 @@ test_that("pb_subset_samples filters all assays using sample metadata", {
         sample_ann$Group[keep_mask]
     )
     expect_identical(get_chain(pbf_pool), get_chain(pbf))
-    expect_identical(get_operation_log(pbf_pool), get_operation_log(pbf))
+    expect_identical(
+        subset_records(pbf_pool, pbf),
+        paste(names(pbf), "subset_samples", paste(expected_ids, collapse = ","))
+    )
 
     for (assay_name in names(pbf_pool)) {
         expect_identical(
@@ -718,7 +760,11 @@ test_that("three-index sample subsetting preserves assays", {
     expect_identical(names(subsetted), names(pbf))
     expect_identical(rownames(colData(subsetted)), sample_ids[keep])
     expect_identical(get_chain(subsetted), get_chain(pbf))
-    expect_identical(get_operation_log(subsetted), get_operation_log(pbf))
+    kept <- paste(sample_ids[keep], collapse = ",")
+    expect_identical(
+        subset_records(subsetted, pbf),
+        paste(names(pbf), "subset_samples", kept)
+    )
 
     for (assay_name in names(subsetted)) {
         expect_identical(
@@ -729,6 +775,185 @@ test_that("three-index sample subsetting preserves assays", {
             sample_ids[keep]
         )
     }
+})
+
+test_that("subsetting records retained identifiers outside lineage views", {
+    object <- make_subset_pbf()
+    stored <- "feature::log2_on_raw"
+    subset <- object[c(1L, 2L, 4L), 1:3]
+
+    expect_s4_class(subset, "ProBatchFeatures")
+    expect_setequal(
+        subset_records(subset, object),
+        c(
+            "feature::raw subset_features f1,f2,f4",
+            "feature::log2_on_raw subset_features f1,f2,f4",
+            "feature::raw subset_samples S1,S2,S3",
+            "feature::log2_on_raw subset_samples S1,S2,S3"
+        )
+    )
+    expect_identical(subset@chain, object@chain)
+    expect_identical(get_chain(subset, assay = stored), "log2")
+    expect_identical(pb_pipeline_name(subset, stored), "log2_on_raw")
+    expect_identical(
+        pb_assay_lineage(subset, stored),
+        pb_assay_lineage(object, stored)
+    )
+
+    selected <- suppressMessages(suppressWarnings(
+        object[,, "feature::raw", drop = FALSE]
+    ))
+    expect_length(subset_records(selected, object), 0L)
+    expect_length(subset_records(object[1:4, ], object), 0L)
+})
+
+test_that("feature names and subsetBy methods keep the class and record", {
+    object <- make_subset_pbf()
+    results <- list(
+        object[c("f1", "f2"), ],
+        QFeatures::subsetByFeature(object, c("f1", "f2")),
+        MultiAssayExperiment::subsetByRow(object, c("f1", "f2")),
+        MultiAssayExperiment::subsetByColData(object, c("S1", "S2")),
+        MultiAssayExperiment::subsetByColumn(object, c("S1", "S2"))
+    )
+    expected <- rep(c("subset_features f1,f2", "subset_samples S1,S2"), 3:2)
+
+    for (index in seq_along(results)) {
+        expect_s4_class(results[[index]], "ProBatchFeatures")
+        expect_identical(
+            subset_records(results[[index]], object),
+            paste(names(object), expected[[index]]),
+            info = index
+        )
+    }
+})
+
+test_that("subsetting makes virtual targets replayed from it stale", {
+    object <- make_subset_pbf(store_log2 = FALSE)
+    virtual <- "feature::log2_on_raw"
+    subset <- object[, 1:3]
+    stale <- "no longer matches its recorded lineage"
+
+    expect_error(suppressMessages(pb_assay_matrix(subset, virtual)), stale)
+    expect_error(
+        pb_transform(subset, from = "feature::raw", steps = "log2"),
+        stale
+    )
+    later <- pb_transform(
+        subset,
+        from = "feature::raw",
+        steps = "log",
+        params_list = list(list(base = 10, pseudo = 2))
+    )
+    expect_equal(
+        suppressMessages(pb_assay_matrix(later, "feature::log_on_raw")),
+        log(pb_assay_matrix(subset, "feature::raw") + 2, base = 10)
+    )
+})
+
+test_that("replay applies an assay's own recorded subsets", {
+    object <- make_subset_pbf()
+    stored <- "feature::log2_on_raw"
+    rows <- MultiAssayExperiment::subsetByRow(
+        object,
+        setNames(list(c("f1", "f2")), stored)
+    )
+    subset <- MultiAssayExperiment::subsetByColumn(
+        rows,
+        setNames(list(c("S1", "S3")), stored)
+    )
+    expect_identical(
+        subset_records(subset, object),
+        paste(stored, c("subset_features f1,f2", "subset_samples S1,S3"))
+    )
+    expected <- SummarizedExperiment::assay(subset[[stored]], "intensity")
+
+    virtual <- suppressMessages(suppressWarnings(
+        subset[,, "feature::raw", drop = FALSE]
+    ))
+    expect_false(stored %in% names(virtual))
+    expect_equal(suppressMessages(pb_assay_matrix(virtual, stored)), expected)
+    expect_identical(
+        rownames(proBatch:::.pb_coldata_for_assay(virtual, stored)),
+        c("S1", "S3")
+    )
+    expect_identical(get_chain(virtual, assay = stored), "log2")
+})
+
+test_that("a repeated order after another subset is a new event", {
+    object <- make_subset_pbf()
+    stored <- "feature::log2_on_raw"
+    reordered <- object
+    for (i in seq_len(3L)) {
+        reordered <- MultiAssayExperiment::subsetByRow(
+            reordered, setNames(list(4:1), stored)
+        )
+        reordered <- MultiAssayExperiment::subsetByColumn(
+            reordered, setNames(list(6:1), stored)
+        )
+    }
+    expect_length(subset_records(reordered, object), 6L)
+    virtual <- suppressMessages(suppressWarnings(
+        reordered[,, "feature::raw", drop = FALSE]
+    ))
+    expect_identical(
+        suppressMessages(pb_assay_matrix(virtual, stored)),
+        SummarizedExperiment::assay(reordered[[stored]], "intensity")
+    )
+    expect_identical(
+        rownames(proBatch:::.pb_coldata_for_assay(virtual, stored)),
+        colnames(reordered[[stored]])
+    )
+})
+
+test_that("pb_subset_samples stops before replayed virtual assays go stale", {
+    object <- make_subset_pbf(store_log2 = FALSE)
+    object <- pb_transform(
+        object,
+        from = "feature::log2_on_raw",
+        steps = "medianNorm"
+    )
+    subset_a <- function(...) {
+        pb_subset_samples(
+            object,
+            sample_id_col = "Sample",
+            subset_by = "Group",
+            subset_values = "A",
+            ...
+        )
+    }
+
+    error <- expect_error(subset_a())
+    for (part in c(
+        "`pb_subset_samples()` would change",
+        "recorded lineage: 'feature::log2_on_raw'.",
+        "including stored assays 'feature::medianNorm_on_log2_on_raw'"
+    )) {
+        expect_match(conditionMessage(error), part, fixed = TRUE)
+    }
+    expect_error(
+        subset_a(force = NA),
+        "`force` must be TRUE or FALSE.",
+        fixed = TRUE
+    )
+
+    expect_message(
+        forced <- subset_a(force = TRUE),
+        "`pb_subset_samples()` removed 'feature::log2_on_raw'",
+        fixed = TRUE
+    )
+    expect_identical(names(forced), "feature::raw")
+    expect_identical(colnames(forced[["feature::raw"]]), c("S1", "S2", "S3"))
+    log <- get_operation_log(forced)
+    expect_identical(as.character(log$step), "subset_samples")
+    expect_identical(log$params[[1L]]$retained, c("S1", "S2", "S3"))
+
+    again <- pb_transform(forced, from = "feature::raw", steps = "log2")
+    expect_identical(get_chain(again, assay = "feature::log2_on_raw"), "log2")
+    expect_equal(
+        suppressMessages(pb_assay_matrix(again, "feature::log2_on_raw")),
+        log2(pb_assay_matrix(forced, "feature::raw") + 1)
+    )
 })
 
 test_that("internal logging helper updates oplog and chain", {
@@ -1666,6 +1891,301 @@ local({
         )
         expect_error(pb_assay_lineage(empty), "no current stored assay")
     })
+
+    test_that("lineage omits ancestor in-place operations logged later", {
+        root <- "feature::raw"
+        middle <- "feature::middle"
+        target <- "feature::target"
+        object <- lineage_edge(lineage_object(), root, root, "root_before")
+        object <- lineage_edge(object, root, middle, "derive_middle")
+        object <- lineage_edge(object, root, root, "root_after")
+        object <- lineage_edge(object, middle, middle, "middle_before")
+        object <- lineage_edge(object, middle, target, "derive_target")
+        object <- lineage_edge(object, middle, middle, "middle_after")
+        object <- lineage_edge(object, target, target, "target_own")
+        expected <- c(
+            "root_before",
+            "derive_middle",
+            "middle_before",
+            "derive_target",
+            "target_own"
+        )
+
+        expect_identical(get_chain(object, assay = target), expected)
+        result <- pb_assay_lineage(object, target)
+        expect_identical(result$operations$step, expected)
+        expect_identical(
+            result$operations$from,
+            c(root, root, middle, middle, target)
+        )
+        expect_identical(
+            pb_pipeline_name(object, target),
+            paste(c(rev(expected), "raw"), collapse = "_on_")
+        )
+        expect_identical(
+            get_chain(object, assay = middle),
+            c("root_before", "derive_middle", "middle_before", "middle_after")
+        )
+        expect_identical(
+            get_chain(object, assay = root),
+            c("root_before", "root_after")
+        )
+
+        log <- get_operation_log(object)
+        repeated <- object
+        repeated@oplog <- rbind(log, log[1L, , drop = FALSE])
+        expect_identical(get_chain(repeated, assay = target), expected)
+        reversed_time <- object
+        reversed_time@oplog$timestamp <- rev(log$timestamp)
+        expect_identical(get_chain(reversed_time, assay = target), expected)
+    })
+
+    test_that("stored descendants exclude later in-place changes of a source", {
+        input <- matrix(
+            c(1, 2, NA, 4, 5, 6, 7, 8),
+            nrow = 4,
+            dimnames = list(paste0("f", 1:4), c("S1", "S2"))
+        )
+        target <- "feature::log2_on_raw"
+        object <- pb_transform(
+            ProBatchFeatures(input, name = "raw"),
+            from = "feature::raw",
+            steps = "log2",
+            store_fast_steps = TRUE
+        )
+
+        source_only <- suppressMessages(pb_filterNA(
+            object,
+            pbf_name = "feature::raw",
+            inplace = TRUE,
+            pNA = 0
+        ))
+        expect_identical(nrow(source_only[["feature::raw"]]), 3L)
+        expect_identical(nrow(source_only[[target]]), 4L)
+        expect_identical(get_chain(source_only, assay = target), "log2")
+        expect_identical(
+            pb_assay_lineage(source_only, target)$operations$step,
+            "log2"
+        )
+        expect_identical(pb_pipeline_name(source_only, target), "log2_on_raw")
+        expect_identical(
+            get_chain(source_only, assay = "feature::raw"),
+            "filterNA"
+        )
+
+        every_assay <- suppressMessages(
+            pb_filterNA(object, inplace = TRUE, pNA = 0)
+        )
+        expect_identical(
+            get_chain(every_assay, assay = target),
+            c("log2", "filterNA")
+        )
+        expect_identical(
+            pb_pipeline_name(every_assay, target),
+            "filterNA_on_log2_on_raw"
+        )
+    })
+
+    test_that("virtual replay rejects a source changed in place later", {
+        input <- matrix(
+            c(1, 2, NA, 4, 5, 6, 7, 8),
+            nrow = 4,
+            dimnames = list(paste0("f", 1:4), c("S1", "S2"))
+        )
+        virtual <- "feature::log2_on_raw"
+        object <- pb_transform(
+            ProBatchFeatures(input, name = "raw"),
+            from = "feature::raw",
+            steps = "log2"
+        )
+        expect_false(virtual %in% names(object))
+        expect_identical(
+            nrow(suppressMessages(pb_assay_matrix(object, virtual))),
+            4L
+        )
+
+        expect_error(
+            suppressMessages(pb_filterNA(
+                object,
+                pbf_name = "feature::raw",
+                inplace = TRUE,
+                pNA = 0
+            )),
+            "rerun with `force = TRUE`",
+            fixed = TRUE
+        )
+        # The state of an object filtered in place before that guard existed.
+        changed <- proBatch:::.pb_add_log_entry(
+            QFeatures::filterNA(object, i = "feature::raw", pNA = 0),
+            step = "filterNA",
+            fun = "filterNA",
+            from = "feature::raw",
+            to = "feature::raw",
+            params = list(pNA = 0, inplace = TRUE)
+        )
+        stale <- "no longer matches its recorded lineage"
+        expect_identical(get_chain(changed, assay = virtual), "log2")
+        expect_error(suppressMessages(pb_assay_matrix(changed, virtual)), stale)
+        expect_error(
+            pb_transform(changed, from = virtual, steps = "medianNorm"),
+            stale
+        )
+        expect_error(
+            pb_transform(
+                changed,
+                from = "feature::raw",
+                steps = c("log2", "medianNorm")
+            ),
+            stale
+        )
+        expect_error(
+            pb_transform(
+                changed,
+                from = "feature::raw",
+                steps = "log2",
+                store_fast_steps = TRUE
+            ),
+            stale
+        )
+        filtered <- pb_assay_matrix(changed, "feature::raw")
+        expect_error(
+            pb_materialize_step_result(
+                changed,
+                from = "feature::raw",
+                step = "log2",
+                result = pb_step_result(log2(filtered + 1)),
+                backend = "memory"
+            ),
+            stale
+        )
+
+        later <- pb_transform(
+            changed,
+            from = "feature::raw",
+            steps = "log",
+            params_list = list(list(base = 10, pseudo = 2))
+        )
+        expect_equal(
+            suppressMessages(pb_assay_matrix(later, "feature::log_on_raw")),
+            log(filtered + 2, base = 10)
+        )
+    })
+
+    test_that("virtual replay skips in-place steps logged after derivation", {
+        first <- "feature::first"
+        second <- "feature::second"
+        object <- proBatch:::.pb_add_log_entry(
+            lineage_object(),
+            step = "log2",
+            fun = "log_transform_dm",
+            from = "feature::raw",
+            to = first,
+            params = list(log_base = 2, offset = 1),
+            pkg = "proBatch"
+        )
+        object <- proBatch:::.pb_add_log_entry(
+            object,
+            step = "unlog",
+            fun = "unlog_dm",
+            from = first,
+            to = second,
+            params = list(log_base = 2, offset = 1),
+            pkg = "proBatch"
+        )
+        object <- proBatch:::.pb_add_log_entry(
+            object,
+            step = "log",
+            fun = "log_transform_dm",
+            from = first,
+            to = first,
+            params = list(base = 10, pseudo = 2),
+            pkg = "proBatch"
+        )
+        input <- pb_assay_matrix(object, "feature::raw")
+
+        expect_identical(get_chain(object, assay = second), c("log2", "unlog"))
+        expect_equal(suppressMessages(pb_assay_matrix(object, second)), input)
+        expect_identical(get_chain(object, assay = first), c("log2", "log"))
+        expect_equal(
+            suppressMessages(pb_assay_matrix(object, first)),
+            log(log2(input + 1) + 2, base = 10)
+        )
+    })
+
+    test_that("pb_pipeline_name starts at the selected assay's level", {
+        peptides <- matrix(
+            c(1, 2, 3, 4, 5, 6),
+            nrow = 3,
+            dimnames = list(c("p1", "p2", "p3"), c("S1", "S2"))
+        )
+        proteins <- matrix(
+            c(10, NA, 30, 40),
+            nrow = 2,
+            dimnames = list(c("A", "B"), c("S1", "S2"))
+        )
+        mapping <- data.frame(pep = c("p1", "p2", "p3"), prot = c("A", "A", "B"))
+        object <- ProBatchFeatures(peptides, name = "raw", level = "peptide")
+        object <- pb_add_level(
+            object,
+            from = "peptide::raw",
+            new_matrix = proteins,
+            to_level = "protein",
+            mapping_df = mapping,
+            from_id = "pep",
+            to_id = "prot"
+        )
+        object <- suppressMessages(pb_filterNA(
+            object,
+            pbf_name = "protein::raw",
+            inplace = TRUE,
+            pNA = 0
+        ))
+        object <- pb_transform(
+            object,
+            from = "protein::raw",
+            steps = "log2",
+            store_fast_steps = TRUE
+        )
+        target <- "protein::log2_on_raw"
+
+        expect_identical(
+            get_chain(object, assay = target),
+            c("add_level(protein)_byVar", "filterNA", "log2")
+        )
+        lineage <- pb_assay_lineage(object, target)
+        expect_identical(lineage$root, "peptide::raw")
+        expect_identical(lineage$operations$from[[1L]], "peptide::raw")
+        expect_identical(pb_pipeline_name(object, target), "log2_on_filterNA_on_raw")
+        expect_identical(pb_pipeline_name(object, "protein::raw"), "filterNA_on_raw")
+        expect_identical(pb_pipeline_name(object, "peptide::raw"), "raw")
+
+        object <- pb_transform(
+            object,
+            from = "peptide::raw",
+            steps = "log2",
+            store_fast_steps = TRUE
+        )
+        object <- pb_aggregate_level(
+            object,
+            from = "peptide::log2_on_raw",
+            feature_var = "ProteinID",
+            new_level = "proteinAgg"
+        )
+        object <- pb_transform(
+            object,
+            from = "proteinAgg::log2_on_raw",
+            steps = "medianNorm"
+        )
+        aggregated <- "proteinAgg::medianNorm_on_log2_on_raw"
+        expect_identical(
+            get_chain(object, assay = aggregated),
+            c("log2", "aggregate_ProteinID", "medianNorm")
+        )
+        expect_identical(
+            pb_pipeline_name(object, aggregated),
+            "medianNorm_on_log2_on_raw"
+        )
+    })
 })
 
 test_that("internal add-assay-with-link links one-to-one when rows match", {
@@ -1841,7 +2361,7 @@ test_that("show() prints chain and step count", {
     )
 
     out1 <- paste(capture.output(show(pbf)), collapse = "\n")
-    expect_match(out1, "Processing chain:\\n +\\[1\\] log")
+    expect_match(out1, "Virtual targets: raw_log")
     expect_match(out1, "Steps logged: 1")
 })
 
@@ -2402,7 +2922,46 @@ test_that("pb_add_level errors when selection leaves NA parents (no exact child 
     )
 })
 
-test_that("show() lists global and level-specific pipelines", {
+test_that("pb_add_level notes a reused non-raw source pipeline", {
+    peptides <- matrix(
+        c(1, 2, 3, 4),
+        nrow = 2,
+        dimnames = list(c("p1", "p2"), c("S1", "S2"))
+    )
+    object <- pb_transform(
+        ProBatchFeatures(peptides, name = "raw", level = "peptide"),
+        from = "peptide::raw",
+        steps = "log2",
+        store_fast_steps = TRUE
+    )
+    add_protein <- function(from, ...) {
+        pb_add_level(
+            object,
+            from = from,
+            new_matrix = peptides,
+            to_level = "protein",
+            ...
+        )
+    }
+
+    expect_message(
+        added <- add_protein("peptide::log2_on_raw"),
+        paste0(
+            "Assay 'protein::log2_on_raw' reuses the pipeline of ",
+            "'peptide::log2_on_raw'; supply `to_pipeline` or `name` if ",
+            "`new_matrix` was processed differently."
+        ),
+        fixed = TRUE
+    )
+    expect_true("protein::log2_on_raw" %in% names(added))
+    expect_no_message(add_protein("peptide::raw"))
+    expect_no_message(add_protein("peptide::log2_on_raw", to_pipeline = "raw"))
+    expect_no_message(
+        add_protein("peptide::log2_on_raw", name = "protein::external")
+    )
+})
+
+test_that("show() prints one processing chain per stored assay", {
     skip_if_not_installed("QFeatures")
     skip_if_not_installed("SummarizedExperiment")
 
@@ -2439,12 +2998,7 @@ test_that("show() lists global and level-specific pipelines", {
         map_strategy = "first"
     )
 
-    pbf <- pb_transform(
-        pbf,
-        from = "peptide::raw",
-        steps = "log2",
-        store_fast_steps = TRUE
-    )
+    pbf <- pb_transform(pbf, from = "peptide::raw", steps = "log2")
     pbf <- pb_transform(
         pbf,
         from = "protein::raw",
@@ -2452,10 +3006,17 @@ test_that("show() lists global and level-specific pipelines", {
         store_fast_steps = TRUE
     )
 
-    out <- paste(capture.output(show(pbf)), collapse = "\n")
-    expect_match(out, "add_level\\(protein\\)_byVar")
-    expect_match(out, "peptide: log2_on_raw")
-    expect_match(out, "protein: log2_on_raw")
+    expect_identical(
+        tail(capture.output(show(pbf)), 6L),
+        c(
+            "  Processing chain per stored assay:",
+            "   peptide::raw: unprocessed",
+            "   protein::raw: add_level(protein)_byVar",
+            "   protein::log2_on_raw: add_level(protein)_byVar -> log2",
+            "  Virtual targets: peptide::log2_on_raw",
+            "  Steps logged: 3 (see get_operation_log())"
+        )
+    )
 })
 
 test_that("pb_assay_matrix and pb_as_long compute fast logged assays on demand", {
@@ -3325,5 +3886,217 @@ test_that("ordinary registrations retain NA provider identity in replay", {
     expect_identical(
         suppressMessages(pb_assay_matrix(virtual, target)),
         input + 3
+    )
+})
+
+pb_test_annotated_peptides <- function() {
+    values <- matrix(
+        as.numeric(seq_len(12)),
+        nrow = 4,
+        dimnames = list(paste0("pep", 1:4), c("S1", "S2", "S3"))
+    )
+    annotation <- data.frame(
+        FullRunName = colnames(values),
+        row.names = colnames(values)
+    )
+    pbf <- suppressMessages(ProBatchFeatures(
+        values,
+        annotation,
+        "FullRunName",
+        level = "peptide"
+    ))
+    raw <- pbf[["peptide::raw"]]
+    rowData(raw)$ProteinID <- c("P1", "P1", "P2", "P2")
+    rowData(raw)$score <- c(0.1, 0.2, 0.3, 0.4)
+    pbf[["peptide::raw"]] <- raw
+    pbf
+}
+
+test_that("pb_aggregate_level stores intensity summaries and checks targets", {
+    pbf <- pb_test_annotated_peptides()
+    aggregated <- suppressMessages(pb_aggregate_level(
+        pbf,
+        from = "peptide::raw",
+        feature_var = "ProteinID",
+        new_level = "proteinAgg"
+    ))
+    target <- "proteinAgg::raw"
+
+    expect_identical(
+        SummarizedExperiment::assayNames(aggregated[[target]]),
+        c("intensity", "aggcounts")
+    )
+    expect_identical(
+        suppressMessages(pb_assay_matrix(aggregated, target)),
+        matrix(
+            c(1.5, 3.5, 5.5, 7.5, 9.5, 11.5),
+            nrow = 2,
+            dimnames = list(c("P1", "P2"), c("S1", "S2", "S3"))
+        )
+    )
+    link <- QFeatures::assayLink(aggregated, target)
+    expect_identical(link@from, "peptide::raw")
+    expect_identical(link@fcol, "ProteinID")
+    log <- get_operation_log(aggregated)
+    expect_identical(
+        as.character(unlist(log[nrow(log), c("step", "from", "to")])),
+        c("aggregate_ProteinID", "peptide::raw", target)
+    )
+
+    retried <- suppressMessages(pb_aggregate_level(
+        aggregated,
+        from = "peptide::raw",
+        feature_var = "ProteinID",
+        new_level = "proteinAgg"
+    ))
+    expect_identical(retried, aggregated)
+    expect_error(
+        pb_aggregate_level(
+            aggregated,
+            from = "peptide::raw",
+            feature_var = "ProteinID",
+            fun = colSums,
+            new_level = "proteinAgg"
+        ),
+        "conflicting data\\. Use a different `new_level` or `new_pipeline`"
+    )
+
+    # The default protein target collides with a protein assay of the same
+    # pipeline; proBatch's namespace rules reject it before QFeatures.
+    transformed <- suppressMessages(pb_transform(
+        pbf,
+        from = "peptide::raw",
+        steps = "log2",
+        level = "protein",
+        store_fast_steps = TRUE
+    ))
+    transformed <- suppressMessages(pb_transform(
+        transformed,
+        from = "peptide::raw",
+        steps = "log2",
+        store_fast_steps = TRUE
+    ))
+    expect_error(
+        pb_aggregate_level(
+            transformed,
+            from = "peptide::log2_on_raw",
+            feature_var = "ProteinID"
+        ),
+        paste0(
+            "'protein::log2_on_raw' already exists or is reserved with a ",
+            "different parent or stable lineage origin\\. Use a different"
+        )
+    )
+
+    reserved <- proBatch:::.pb_add_log_entry(
+        pbf,
+        step = "reserved",
+        fun = "identity",
+        from = "peptide::raw",
+        to = "protein::reserved",
+        params = list(),
+        pkg = "proBatch"
+    )
+    expect_error(
+        pb_aggregate_level(
+            reserved,
+            from = "peptide::raw",
+            feature_var = "ProteinID",
+            new_pipeline = "reserved"
+        ),
+        "different parent or stable lineage origin"
+    )
+    expect_error(
+        pb_aggregate_level(
+            pbf,
+            from = "peptide::log2_on_raw",
+            feature_var = "ProteinID"
+        ),
+        "Assay 'peptide::log2_on_raw' is not stored in the object."
+    )
+})
+
+test_that("stored step results keep the source feature annotation", {
+    pbf <- pb_test_annotated_peptides()
+    source_rows <- rowData(pbf[["peptide::raw"]])
+    drop_pep2 <- function(x) x[c("pep1", "pep3", "pep4"), , drop = FALSE]
+    target <- "peptide::drop_pep2_on_log2_on_raw"
+    transformed <- suppressMessages(pb_transform(
+        pbf,
+        from = "peptide::raw",
+        steps = c("log2", "drop_pep2"),
+        funs = list("log2", drop_pep2)
+    ))
+    expect_false("peptide::log2_on_raw" %in% names(transformed))
+    expect_identical(
+        rowData(transformed[[target]]),
+        source_rows[c("pep1", "pep3", "pep4"), , drop = FALSE]
+    )
+
+    from_virtual <- suppressMessages(pb_transform(
+        suppressMessages(pb_transform(
+            pbf,
+            from = "peptide::raw",
+            steps = "log2"
+        )),
+        from = "peptide::log2_on_raw",
+        steps = "medianNorm"
+    ))
+    expect_identical(
+        rowData(from_virtual[["peptide::medianNorm_on_log2_on_raw"]]),
+        source_rows
+    )
+
+    provider <- "testthat"
+    step <- "annotation_subset"
+    on.exit(pb_unregister_steps(provider, steps = step), add = TRUE)
+    pb_register_step(step, function(x) x, package = provider)
+    raw <- suppressMessages(pb_assay_matrix(pbf, "peptide::raw"))
+    materialized <- pb_materialize_step_result(
+        pbf,
+        from = "peptide::raw",
+        step = step,
+        result = pb_step_result(raw[c("pep2", "pep4"), , drop = FALSE]),
+        backend = "memory"
+    )
+    expect_identical(
+        rowData(materialized[["peptide::annotation_subset_on_raw"]]),
+        source_rows[c("pep2", "pep4"), , drop = FALSE]
+    )
+
+    # Annotation is not part of retry identity: an exact retry keeps the
+    # stored target even after the source annotation changes.
+    changed <- transformed
+    changed_raw <- changed[["peptide::raw"]]
+    rowData(changed_raw)$score <- rev(rowData(changed_raw)$score)
+    changed[["peptide::raw"]] <- changed_raw
+    retried <- suppressMessages(pb_transform(
+        changed,
+        from = "peptide::raw",
+        steps = c("log2", "drop_pep2"),
+        funs = list("log2", drop_pep2)
+    ))
+    expect_identical(names(retried), names(changed))
+    expect_identical(
+        nrow(get_operation_log(retried)),
+        nrow(get_operation_log(changed))
+    )
+    expect_identical(
+        rowData(retried[[target]]),
+        rowData(transformed[[target]])
+    )
+
+    aggregated <- suppressMessages(pb_aggregate_level(
+        transformed,
+        from = target,
+        feature_var = "ProteinID",
+        new_level = "proteinAgg"
+    ))
+    expect_identical(
+        rownames(suppressMessages(pb_assay_matrix(
+            aggregated,
+            "proteinAgg::drop_pep2_on_log2_on_raw"
+        ))),
+        c("P1", "P2")
     )
 })

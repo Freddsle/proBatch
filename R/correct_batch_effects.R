@@ -843,6 +843,9 @@ correct_with_ComBat <- function(
 #'   To assess dependence on earlier imputation, call [pb_design_support()]
 #'   separately with an explicit design and the original observed mask.
 #'
+#'   In [pb_transform()], `limmaRBE` with `details = TRUE` stores this report
+#'   with the corrected assay; [pb_step_artifacts()] returns it as `support`.
+#'
 #' @return Matrix if \code{format="wide"}, data.frame if \code{format="long"}
 #'   with batch effects removed. With `details = TRUE`, a list containing this
 #'   result as `data` and the [pb_design_support()] result as `support`.
@@ -903,6 +906,12 @@ correct_with_removeBatchEffect <- function(
             support_contrasts = support_contrasts,
             ...
         )
+        if (details) {
+            return(list(
+                data = corrected_matrix$data,
+                support = corrected_matrix$artifacts$support
+            ))
+        }
         return(corrected_matrix)
     }
 
@@ -956,7 +965,7 @@ correct_with_removeBatchEffect <- function(
         join_method = "merge"
     )
     if (details) {
-        list(data = corrected_long, support = corrected_matrix$support)
+        list(data = corrected_long, support = corrected_matrix$artifacts$support)
     } else {
         corrected_long
     }
@@ -1005,6 +1014,17 @@ correct_batch_effects <- function(
 ) {
     format <- match.arg(format)
     discrete_func <- match.arg(discrete_func)
+    if (
+        identical(discrete_func, "removeBatchEffect") &&
+            isTRUE(list(...)[["details"]])
+    ) {
+        stop(
+            "`details = TRUE` is not supported by correct_batch_effects() ",
+            "or the loessLimmaRBE step. Use correct_with_removeBatchEffect() ",
+            "for a design-support report.",
+            call. = FALSE
+        )
+    }
     missing_policy <- .pb_normalize_missing_policy(
         fill_the_missing,
         fill_value = fill_value,
@@ -1840,7 +1860,12 @@ run_ComBat_core <- function(
             }
             corrected <- do.call(removeBatchEffect,
                 c(list(x = data_matrix, batch = batches, design = mod), native_args))
-            if (details) list(data = corrected, support = support) else corrected
+            # Structured so pb_transform() keeps the report with the assay.
+            if (details) {
+                pb_step_result(corrected, artifacts = list(support = support))
+            } else {
+                corrected
+            }
         }
     )
 }

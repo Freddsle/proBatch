@@ -121,6 +121,206 @@ test_that("pb_transform applies limmaRBE step via registry", {
     expect_gt(sum(abs(m_limma - m_raw), na.rm = TRUE), 0)
 })
 
+pb_test_limma_details_fixture <- function() {
+    samples <- paste0("s", seq_len(8))
+    input <- matrix(
+        cos(seq_len(32)) + seq_len(32) / 4,
+        nrow = 4,
+        dimnames = list(paste0("f", seq_len(4)), samples)
+    )
+    input["f2", "s1"] <- NA_real_
+    # f4 is observed in batch b1 only, so its batch effect is not estimable.
+    input["f4", samples[5:8]] <- NA_real_
+    annotation <- data.frame(
+        FullRunName = samples,
+        MS_batch = factor(rep(c("b1", "b2"), each = 4)),
+        condition = factor(rep(c("C", "D"), 4)),
+        row.names = samples
+    )
+    list(
+        input = input,
+        annotation = annotation,
+        object = ProBatchFeatures(
+            data_matrix = input,
+            sample_annotation = annotation,
+            sample_id_col = "FullRunName",
+            name = "raw"
+        ),
+        params = list(
+            batch_col = "MS_batch",
+            covariates_cols = "condition",
+            fill_the_missing = "drop_features",
+            details = TRUE
+        ),
+        target = "feature::limmaRBE_on_raw"
+    )
+}
+
+# drop_features removes f2 and f4 with this warning.
+pb_test_limma_drop_warning <- "removed 2 rows and 0 columns"
+
+pb_test_limma_details_transform <- function(
+    object,
+    params,
+    warnings = pb_test_limma_drop_warning
+) {
+    pb_test_expect_warnings(
+        pb_transform(
+            object,
+            from = "feature::raw",
+            steps = "limmaRBE",
+            params_list = list(params)
+        ),
+        warnings
+    )
+}
+
+pb_test_limma_details_direct <- function(fixture) {
+    pb_test_expect_warnings(
+        correct_with_removeBatchEffect(
+            fixture$input,
+            fixture$annotation,
+            format = "wide",
+            batch_col = "MS_batch",
+            covariates_cols = "condition",
+            fill_the_missing = "drop_features",
+            details = TRUE
+        ),
+        pb_test_limma_drop_warning
+    )
+}
+
+test_that("limmaRBE details store the support report with the corrected assay", {
+    fixture <- pb_test_limma_details_fixture()
+    params <- fixture$params
+    target <- fixture$target
+
+    stored <- pb_test_limma_details_transform(fixture$object, params)
+    expected <- pb_test_limma_details_direct(fixture)
+    artifacts <- pb_step_artifacts(stored, target)
+    stored_data <- suppressMessages(pb_assay_matrix(stored, target))
+
+    expect_named(artifacts, "support")
+    expect_identical(artifacts$support, expected$support)
+    expect_equal(stored_data, expected$data)
+    expect_identical(rownames(stored_data), c("f1", "f3"))
+    expect_identical(
+        artifacts$support$features$feature_id,
+        rownames(stored_data)
+    )
+
+    log <- get_operation_log(stored)
+    entry <- log[as.character(log$to) == target, , drop = FALSE]
+    expect_identical(entry$params[[1]], params)
+
+    evaluated <- pb_test_expect_warnings(
+        pb_eval(
+            fixture$object,
+            from = "feature::raw",
+            steps = "limmaRBE",
+            params_list = list(params)
+        ),
+        pb_test_limma_drop_warning
+    )
+    expect_true(is.matrix(evaluated))
+    expect_equal(evaluated, stored_data)
+
+    plain <- pb_test_limma_details_transform(
+        fixture$object,
+        params[names(params) != "details"]
+    )
+    expect_identical(pb_step_artifacts(plain, target), list())
+    expect_equal(suppressMessages(pb_assay_matrix(plain, target)), stored_data)
+})
+
+test_that("limmaRBE details report per-feature support under the keep policy", {
+    fixture <- pb_test_limma_details_fixture()
+    params <- utils::modifyList(fixture$params, list(fill_the_missing = "keep"))
+
+    # f4 has no b2 observations, so limma reports its batch coefficient as NA.
+    stored <- pb_test_limma_details_transform(
+        fixture$object,
+        params,
+        warnings = "Partial NA coefficients"
+    )
+    support <- pb_step_artifacts(stored, fixture$target)$support
+
+    expect_identical(support$features$feature_id, paste0("f", seq_len(4)))
+    expect_identical(support$features$n_observed, c(8L, 7L, 8L, 4L))
+    expect_identical(support$features$rank, c(3L, 3L, 3L, 2L))
+    expect_identical(
+        is.na(suppressMessages(pb_assay_matrix(stored, fixture$target))),
+        is.na(fixture$input)
+    )
+})
+
+test_that("limmaRBE details retries are idempotent and report conflicts", {
+    fixture <- pb_test_limma_details_fixture()
+    params <- fixture$params
+    target <- fixture$target
+    default_params <- params[names(params) != "details"]
+
+    stored <- pb_test_limma_details_transform(fixture$object, params)
+    expect_identical(pb_test_limma_details_transform(stored, params), stored)
+
+    origin_conflict <- "different parent or stable lineage origin"
+    expect_error(
+        pb_test_limma_details_transform(
+            stored,
+            utils::modifyList(params, list(details = FALSE))
+        ),
+        origin_conflict
+    )
+    expect_error(
+        pb_test_limma_details_transform(stored, default_params),
+        origin_conflict
+    )
+    plain <- pb_test_limma_details_transform(fixture$object, default_params)
+    expect_error(
+        pb_test_limma_details_transform(plain, params),
+        origin_conflict
+    )
+
+    tampered <- stored
+    tampered_assay <- tampered[[target]]
+    tampered_metadata <- S4Vectors::metadata(tampered_assay)
+    artifact_key <- proBatch:::.pb_step_artifacts_key
+    tampered_metadata[[artifact_key]]$support$features$rank <- c(2L, 3L)
+    S4Vectors::metadata(tampered_assay) <- tampered_metadata
+    tampered[[target]] <- tampered_assay
+    expect_error(
+        pb_test_limma_details_transform(tampered, params),
+        "conflicting structured artifacts"
+    )
+})
+
+test_that("precomputed limmaRBE details materialize like pb_transform", {
+    fixture <- pb_test_limma_details_fixture()
+    params <- fixture$params
+    computed <- pb_test_limma_details_direct(fixture)
+
+    materialized <- pb_materialize_step_result(
+        fixture$object,
+        from = "feature::raw",
+        step = "limmaRBE",
+        result = pb_step_result(
+            computed$data,
+            list(support = computed$support)
+        ),
+        params = params
+    )
+    transformed <- pb_test_limma_details_transform(fixture$object, params)
+
+    expect_identical(
+        pb_step_artifacts(materialized, fixture$target),
+        pb_step_artifacts(transformed, fixture$target)
+    )
+    expect_identical(
+        pb_test_limma_details_transform(materialized, params),
+        materialized
+    )
+})
+
 test_that("medianNorm step handles fill_the_missing via pb_transform", {
     pb_test_load_example_data()
 
@@ -172,6 +372,34 @@ test_that("medianNorm step handles fill_the_missing via pb_transform", {
 test_that("loessLimmaRBE step is registered", {
     testthat::skip_if_not_installed("proBatch")
     expect_true(pb_has_step("loessLimmaRBE"))
+})
+
+test_that("loessLimmaRBE step rejects details with a clear error", {
+    input <- matrix(seq_len(16), 2,
+        dimnames = list(c("f1", "f2"), paste0("s", seq_len(8))))
+    annotation <- data.frame(FullRunName = colnames(input),
+        MS_batch = rep(c("b1", "b2"), each = 4), order = seq_len(8))
+    pbf <- ProBatchFeatures(data_matrix = input,
+        sample_annotation = annotation, sample_id_col = "FullRunName",
+        name = "raw")
+
+    expect_error(pb_eval(pbf, from = "feature::raw", steps = "loessLimmaRBE",
+        params_list = list(list(details = TRUE))),
+        "is not supported by correct_batch_effects() or the loessLimmaRBE step",
+        fixed = TRUE)
+})
+
+test_that("batch-correction steps have descriptive labels", {
+    details <- pb_list_steps(details = TRUE)
+    rows <- match(c("combat", "limmaRBE", "loessLimmaRBE"), details$name)
+    expect_identical(
+        as.character(details$label[rows]),
+        c(
+            "ComBat batch correction",
+            "limma removeBatchEffect correction",
+            "LOESS drift and limma removeBatchEffect correction"
+        )
+    )
 })
 
 test_that("pb_transform applies loessLimmaRBE step via registry", {
