@@ -1,9 +1,86 @@
+.pb_missing_policy_choices <- c("error", "keep", "drop_features", "fill")
+
+#' Validate canonical missing-value settings without a matrix
+#'
+#' Checks settings without creating or processing a matrix. Invalid settings
+#' error without coercion; successful validation is silent.
+#'
+#' @param missing One character scalar: `"error"` (reject missing values),
+#'   `"keep"` (retain them), `"drop_features"` (remove incomplete feature rows),
+#'   or `"fill"` (replace them). Attributes, including names and classes,
+#'   partial names, and legacy inputs are rejected.
+#' @param fill_value One finite, non-missing numeric scalar for the `"fill"`
+#'   policy; `NULL` otherwise. Numeric means base R's `is.numeric()`;
+#'   `NA`, `NaN`, and infinities are rejected.
+#'
+#' @return The visible list `list(policy = missing, fill_value = fill_value)`.
+#'   Values are unchanged, including integer/double fill storage and accepted
+#'   numeric attributes (names, classes, and length-one dimensions).
+#' @seealso [handle_missing_values()], [pb_apply_matrix_method()]
+#' @export
+#' @md
+#' @examples
+#' pb_validate_missing_policy()
+#' pb_validate_missing_policy("keep")
+#' pb_validate_missing_policy("fill", fill_value = 0L)
+pb_validate_missing_policy <- function(missing = "error", fill_value = NULL) {
+    .pb_validate_missing_policy(missing, fill_value = fill_value)
+}
+
+.pb_validate_missing_policy <- function(
+    missing,
+    fill_value = NULL,
+    argument = "missing"
+) {
+    if (
+        !is.character(missing) ||
+            !is.null(attributes(missing)) ||
+            length(missing) != 1L ||
+            is.na(missing) ||
+            !(missing %in% .pb_missing_policy_choices)
+    ) {
+        stop(
+            "`",
+            argument,
+            "` must be one of ",
+            paste(sprintf('"%s"', .pb_missing_policy_choices), collapse = ", "),
+            "; supply one character value without attributes.",
+            call. = FALSE
+        )
+    }
+
+    if (identical(missing, "fill")) {
+        if (
+            !is.numeric(fill_value) ||
+                length(fill_value) != 1L ||
+                is.na(fill_value) ||
+                !is.finite(fill_value)
+        ) {
+            stop(
+                "`fill_value` must be one finite, non-missing numeric value ",
+                "when `",
+                argument,
+                " = \"fill\"`.",
+                call. = FALSE
+            )
+        }
+    } else if (!is.null(fill_value)) {
+        stop(
+            "`fill_value` is only valid when `",
+            argument,
+            " = \"fill\"`.",
+            call. = FALSE
+        )
+    }
+
+    list(policy = missing, fill_value = fill_value)
+}
+
 .pb_normalize_missing_policy <- function(
     missing,
     fill_value = NULL,
     argument = "missing"
 ) {
-    choices <- c("error", "keep", "drop_features", "fill")
     legacy <- NULL
 
     if (is.null(missing)) {
@@ -11,7 +88,7 @@
             "`",
             argument,
             " = NULL` is ambiguous. Use one of ",
-            paste(sprintf('"%s"', choices), collapse = ", "),
+            paste(sprintf('"%s"', .pb_missing_policy_choices), collapse = ", "),
             " and supply `fill_value` only with \"fill\".",
             call. = FALSE
         )
@@ -50,20 +127,6 @@
     ) {
         legacy <- missing
         missing <- "drop_features"
-    } else if (
-        !is.character(missing) ||
-            length(missing) != 1L ||
-            is.na(missing) ||
-            !(missing %in% choices)
-    ) {
-        stop(
-            "`",
-            argument,
-            "` must be one of ",
-            paste(sprintf('"%s"', choices), collapse = ", "),
-            ".",
-            call. = FALSE
-        )
     }
 
     if (!is.null(legacy)) {
@@ -90,31 +153,11 @@
         )
     }
 
-    if (identical(missing, "fill")) {
-        if (
-            !is.numeric(fill_value) ||
-                length(fill_value) != 1L ||
-                is.na(fill_value) ||
-                !is.finite(fill_value)
-        ) {
-            stop(
-                "`fill_value` must be one finite, non-missing numeric value ",
-                "when `",
-                argument,
-                " = \"fill\"`.",
-                call. = FALSE
-            )
-        }
-    } else if (!is.null(fill_value)) {
-        stop(
-            "`fill_value` is only valid when `",
-            argument,
-            " = \"fill\"`.",
-            call. = FALSE
-        )
-    }
-
-    list(policy = missing, fill_value = fill_value)
+    .pb_validate_missing_policy(
+        missing,
+        fill_value = fill_value,
+        argument = argument
+    )
 }
 
 #' Handle missing values in a numeric matrix
@@ -126,12 +169,11 @@
 #' @param data_matrix Numeric feature-by-sample matrix.
 #' @param warning_message Error message used when missing values are present
 #'   under the default \code{"error"} policy.
-#' @param fill_the_missing One of \code{"error"}, \code{"keep"},
-#'   \code{"drop_features"}, or \code{"fill"}. For one release, \code{FALSE}, a
+#' @param fill_the_missing Canonical policy from
+#'   \code{pb_validate_missing_policy()}. For one release, \code{FALSE}, a
 #'   numeric scalar, and \code{"remove"}, \code{"rm"}, or \code{"REMOVE"} are
 #'   translated with a deprecation warning. Explicit \code{NULL} is an error.
-#' @param fill_value Finite numeric scalar used only with
-#'   \code{fill_the_missing = "fill"}.
+#' @inheritParams pb_validate_missing_policy
 #'
 #' @return A numeric matrix with the requested missing-value policy applied.
 #' @export

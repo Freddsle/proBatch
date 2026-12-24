@@ -1,3 +1,121 @@
+test_that("public missing-policy validation returns canonical settings visibly", {
+    default <- withVisible(pb_validate_missing_policy())
+    expect_true(default$visible)
+    expect_identical(default$value, list(policy = "error", fill_value = NULL))
+
+    for (policy in c("error", "keep", "drop_features")) {
+        validated <- expect_silent(withVisible(pb_validate_missing_policy(
+            policy
+        )))
+        expect_true(validated$visible)
+        expect_identical(
+            validated$value,
+            list(policy = policy, fill_value = NULL)
+        )
+    }
+
+    for (fill in list(
+        0L,
+        pi,
+        c(replacement = -1L),
+        structure(0, class = "missing_fill"),
+        matrix(0L, 1, 1, dimnames = list("value", "fill")),
+        structure(0, provenance = list(source = "unchanged"))
+    )) {
+        validated <- expect_silent(withVisible(pb_validate_missing_policy(
+            "fill",
+            fill_value = fill
+        )))
+        expect_true(validated$visible)
+        expect_identical(
+            validated$value,
+            list(policy = "fill", fill_value = fill)
+        )
+    }
+})
+
+test_that("public missing-policy validation rejects noncanonical policies", {
+    invalid <- list(
+        NULL,
+        character(),
+        c("error", "keep"),
+        NA_character_,
+        "",
+        "anything",
+        "k",
+        "error ",
+        "ERROR",
+        "remove",
+        "rm",
+        "REMOVE",
+        TRUE,
+        FALSE,
+        0,
+        list("keep"),
+        factor("keep")
+    )
+    for (policy in invalid) {
+        pb_test_expect_warnings(
+            expect_error(pb_validate_missing_policy(policy), "`missing`"),
+            character()
+        )
+    }
+})
+
+test_that("canonical policies reject attributes instead of stripping them", {
+    for (policy in c("keep", "fill")) {
+        attributed <- list(
+            c(selected = policy),
+            structure(policy, class = "missing_policy"),
+            matrix(policy, 1, 1),
+            structure(policy, provenance = "caller")
+        )
+        for (value in attributed) {
+            expect_error(
+                pb_validate_missing_policy(
+                    value,
+                    fill_value = if (policy == "fill") 0 else NULL
+                ),
+                "without attributes"
+            )
+        }
+    }
+})
+
+test_that("canonical fill requires one finite non-missing numeric value", {
+    invalid <- list(
+        NULL,
+        numeric(),
+        c(0, 1),
+        NA_real_,
+        NaN,
+        Inf,
+        -Inf,
+        TRUE,
+        "0",
+        list(0),
+        factor("0"),
+        as.Date("2024-01-01"),
+        1 + 2i,
+        structure(Inf, class = "missing_fill")
+    )
+    for (fill in invalid) {
+        expect_error(
+            pb_validate_missing_policy("fill", fill_value = fill),
+            "`fill_value`.*finite.*numeric"
+        )
+    }
+
+    for (policy in c("error", "keep", "drop_features")) {
+        for (fill in list(0, numeric())) {
+            expect_error(
+                pb_validate_missing_policy(policy, fill_value = fill),
+                "`fill_value` is only valid"
+            )
+        }
+    }
+})
+
 test_that("missing-value policy defaults to an explicit error", {
     matrix <- matrix(
         c(1, NA_real_, 3, 4),
@@ -168,57 +286,71 @@ test_that("legacy missing values translate with one deprecation warning", {
     }
 })
 
-test_that("invalid policies and fill values are rejected", {
+test_that("legacy numeric translation preserves scalar storage and attributes", {
+    for (legacy in list(
+        c(replacement = 0L),
+        structure(0, class = "missing_fill"),
+        matrix(0L, 1, 1)
+    )) {
+        translated <- pb_test_expect_warnings(
+            .pb_normalize_missing_policy(legacy),
+            "deprecated.*fill"
+        )
+        expect_identical(
+            translated,
+            list(policy = "fill", fill_value = legacy)
+        )
+    }
+})
+
+test_that("legacy translation retains validation and deprecation warning order", {
+    for (legacy in list(numeric(), c(0, 1), NA_real_, Inf)) {
+        pb_test_expect_warnings(
+            expect_error(
+                .pb_normalize_missing_policy(legacy),
+                "legacy numeric.*finite"
+            ),
+            character()
+        )
+    }
+    pb_test_expect_warnings(
+        expect_error(
+            .pb_normalize_missing_policy(0, fill_value = 1),
+            "legacy numeric"
+        ),
+        character()
+    )
+
+    for (legacy in list(FALSE, "remove")) {
+        pb_test_expect_warnings(
+            expect_error(
+                .pb_normalize_missing_policy(legacy, fill_value = 0),
+                "`fill_value` is only valid"
+            ),
+            "deprecated"
+        )
+    }
+})
+
+test_that("matrix handling validates canonical settings even on complete input", {
+    complete <- matrix(1:4, nrow = 2)
+    expect_error(
+        handle_missing_values(
+            complete,
+            "unused",
+            fill_the_missing = c(selected = "keep")
+        ),
+        "`fill_the_missing`.*without attributes"
+    )
+})
+
+test_that("missing-value handling requires a numeric matrix", {
     matrix <- matrix(
         c(1, NA_real_, 3, 4),
         nrow = 2,
         dimnames = list(c("f1", "f2"), c("s1", "s2"))
     )
 
-    for (invalid in list(TRUE, "anything", "d", c("keep", "fill"))) {
-        expect_error(
-            handle_missing_values(
-                matrix,
-                "unused",
-                fill_the_missing = invalid
-            ),
-            "must be one of"
-        )
-    }
-    expect_error(
-        handle_missing_values(
-            matrix,
-            "unused",
-            fill_the_missing = "fill"
-        ),
-        "fill_value"
-    )
-    expect_error(
-        handle_missing_values(
-            matrix,
-            "unused",
-            fill_the_missing = "keep",
-            fill_value = 0
-        ),
-        "only valid"
-    )
-    expect_error(
-        handle_missing_values(
-            matrix,
-            "unused",
-            fill_the_missing = 0,
-            fill_value = 1
-        ),
-        "legacy numeric"
-    )
-    expect_error(
-        handle_missing_values(
-            matrix,
-            "unused",
-            fill_the_missing = Inf
-        ),
-        "finite"
-    )
     expect_error(
         handle_missing_values(
             as.data.frame(matrix),

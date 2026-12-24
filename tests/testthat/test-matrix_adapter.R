@@ -338,6 +338,40 @@ test_that("matrix adaptation owns its matrix and annotation arguments", {
     )
 })
 
+test_that("matrix adaptation validates canonical settings before invocation", {
+    input <- matrix(
+        1:4,
+        nrow = 2,
+        dimnames = list(c("f1", "f2"), c("s1", "s2"))
+    )
+    calls <- 0L
+    method <- function(data_matrix) {
+        calls <<- calls + 1L
+        data_matrix
+    }
+    invalid <- list(
+        list(missing = c(selected = "keep")),
+        list(missing = "fill"),
+        list(missing = "keep", fill_value = 0),
+        list(missing = FALSE),
+        list(missing = 0),
+        list(missing = "remove")
+    )
+    for (settings in invalid) {
+        pb_test_expect_warnings(
+            expect_error(
+                do.call(pb_apply_matrix_method, c(
+                    list(x = input, fun = method),
+                    settings
+                )),
+                "`missing`|`fill_value`"
+            ),
+            character()
+        )
+        expect_identical(calls, 0L)
+    }
+})
+
 test_that("matrix adaptation applies canonical missing-value policies", {
     input <- matrix(
         c(1, NA_real_, 3, 4),
@@ -351,35 +385,18 @@ test_that("matrix adaptation applies canonical missing-value policies", {
         pb_apply_matrix_method(input, method),
         "Input contains missing values"
     )
-    expect_error(
-        pb_apply_matrix_method(
-            input,
-            method,
-            missing = c("error", "keep", "drop_features", "fill")
-        ),
-        "`missing` must be one of"
-    )
-    for (legacy_policy in list(FALSE, 0, "remove")) {
-        expect_error(
-            pb_apply_matrix_method(
-                input,
-                method,
-                missing = legacy_policy
-            ),
-            "`missing` must be one of"
-        )
-    }
-
     kept <- pb_apply_matrix_method(input, method, missing = "keep")
     expect_identical(kept, input)
 
-    filled <- pb_apply_matrix_method(
+    filled <- expect_silent(pb_apply_matrix_method(
         input,
         method,
         missing = "fill",
-        fill_value = 0
-    )
-    expect_identical(unname(filled[1, 2]), 0)
+        fill_value = structure(c(replacement = 0L), class = "missing_fill")
+    ))
+    expected <- input
+    expected[1, 2] <- 0
+    expect_identical(filled, expected)
 
     expect_warning(
         dropped <- pb_apply_matrix_method(

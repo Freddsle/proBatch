@@ -46,12 +46,7 @@ pb_validate_matrix <- function(data_matrix) {
 #' @param feature_id_col Feature identifier column for long input.
 #' @param sample_id_col Sample identifier column for long input and annotation.
 #' @param measure_col Numeric measurement column for long input.
-#' @param missing Missing-value policy. \code{"error"} (the default) rejects
-#'   missing values, \code{"keep"} passes them through, \code{"drop_features"}
-#'   removes incomplete feature rows, and \code{"fill"} replaces missing
-#'   values with \code{fill_value}.
-#' @param fill_value Finite numeric scalar used only with
-#'   \code{missing = "fill"}.
+#' @inheritParams pb_validate_missing_policy
 #' @param keep_all Long-output column policy. \code{"default"} preserves the
 #'   input columns, \code{"all"} also appends non-conflicting annotation
 #'   columns, and \code{"minimal"} retains only the feature, sample,
@@ -121,24 +116,9 @@ pb_apply_matrix_method <- function(
         )
     }
 
-    canonical_missing <- c("error", "keep", "drop_features", "fill")
-    if (
-        !is.character(missing) ||
-            length(missing) != 1L ||
-            is.na(missing) ||
-            !missing %in% canonical_missing
-    ) {
-        stop(
-            "`missing` must be one of: ",
-            paste(shQuote(canonical_missing), collapse = ", "),
-            ".",
-            call. = FALSE
-        )
-    }
-    missing_policy <- .pb_normalize_missing_policy(
+    missing_policy <- pb_validate_missing_policy(
         missing,
-        fill_value = fill_value,
-        argument = "missing"
+        fill_value = fill_value
     )
     keep_all <- match.arg(
         keep_all,

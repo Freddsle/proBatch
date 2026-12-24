@@ -248,6 +248,7 @@ test_that("design diagnostics honor explicit pbf_name assay selection", {
         runif(length(shifted_idx), 1.8, 5.0)
 
     mat_raw <- cbind(batch1, batch2)
+    rownames(mat_raw) <- paste0("f", seq_len(nrow(mat_raw)))
     colnames(mat_raw) <- paste0("s", seq_len(ncol(mat_raw)))
     mat_log <- log2(mat_raw + 1)
 
