@@ -1084,3 +1084,137 @@ test_that("correct_batch_effects reports sample mismatches and orders survivors"
 
     expect_identical(colnames(corrected), c("s3", "s2"))
 })
+
+
+test_that("limma details preserve native complete and partial numerical results with one fit", {
+    samples <- paste0("s", seq_len(9))
+    annotation <- data.frame(FullRunName = samples,
+        MS_batch = factor(c(rep("b1", 6), rep("b2", 3))),
+        condition = factor(rep(c("C", "D", "E"), 3)), row.names = samples)
+    # The unbalanced batches also distinguish sum coding from a centered
+    # continuous-covariate replacement of the batch argument.
+    complete <- matrix(sin(seq_len(27)) + seq_len(27) / 10, 3,
+        dimnames = list(c("complete", "no_E", "one_batch"), samples))
+    partial <- complete
+    partial["no_E", annotation$condition == "E"] <- NA_real_
+    # limma omits nonfinite responses from fitting, including log(0) = -Inf.
+    partial["one_batch", annotation$MS_batch == "b2"] <- c(-Inf, Inf, -Inf)
+    native <- limma::removeBatchEffect
+    calls <- 0L
+    testthat::local_mocked_bindings(removeBatchEffect = function(...) {
+        calls <<- calls + 1L
+        native(...)
+    }, .package = "proBatch")
+
+    for (input in list(complete, partial)) {
+        expected <- suppressWarnings(native(input, batch = annotation$MS_batch,
+            design = stats::model.matrix(~condition, annotation)))
+        baseline <- suppressWarnings(correct_with_removeBatchEffect(input,
+            annotation, format = "wide", covariates_cols = "condition",
+            fill_the_missing = "keep"))
+        before <- calls
+        detailed_call <- function() correct_with_removeBatchEffect(input,
+            annotation[rev(seq_len(nrow(annotation))), ], format = "wide",
+            covariates_cols = "condition", fill_the_missing = "keep",
+            details = TRUE, support_contrasts = list(D_C = c(conditionD = 1)))
+        if (anyNA(input)) {
+            expect_warning(detailed <- detailed_call(), "Partial NA coefficients")
+        } else {
+            detailed <- detailed_call()
+        }
+        expect_identical(calls - before, 1L)
+        expect_equal(baseline, expected)
+        expect_equal(detailed$data, expected)
+        expect_identical(is.na(detailed$data), is.na(input))
+        expect_identical(detailed$support$design_columns,
+            c("(Intercept)", "conditionD", "conditionE", "batch1"))
+        expect_true(detailed$support$global$full_rank)
+    }
+    expect_identical(detailed$support$features$n_observed, c(9L, 6L, 6L))
+    expect_identical(detailed$support$features$rank, c(4L, 3L, 3L))
+    expect_true(detailed$support$contrasts$features["no_E", "D_C"])
+    expect_true(detailed$support$contrasts$features["one_batch", "D_C"])
+})
+
+test_that("limma details refuse globally unsupported models before native fitting", {
+    input <- matrix(seq_len(12), 2,
+        dimnames = list(c("f1", "f2"), paste0("s", seq_len(6))))
+    annotation <- data.frame(FullRunName = colnames(input),
+        MS_batch = rep(c("b1", "b2"), each = 3),
+        condition = rep(c("C", "D"), each = 3), row.names = colnames(input))
+    calls <- 0L
+    testthat::local_mocked_bindings(removeBatchEffect = function(x, ...) {
+        calls <<- calls + 1L
+        x
+    }, .package = "proBatch")
+    expect_error(correct_with_removeBatchEffect(input, annotation,
+        format = "wide", covariates_cols = "condition", details = TRUE),
+        "joint design is non-estimable")
+    annotation$condition <- "constant"
+    expect_error(correct_with_removeBatchEffect(input, annotation,
+        format = "wide", covariates_cols = "condition", details = TRUE),
+        "no term was removed")
+    expect_error(correct_with_removeBatchEffect(input, annotation,
+        format = "wide", details = TRUE, batch2 = annotation$MS_batch),
+        "Unsupported native arguments.*batch2")
+    expect_identical(calls, 0L)
+    expect_warning(correct_with_removeBatchEffect(input, annotation,
+        format = "wide", covariates_cols = "condition"), "Dropping covariates")
+    expect_identical(calls, 1L)
+})
+
+test_that("limma details use positive weights after missing policies in wide and long data", {
+    input <- matrix(cos(seq_len(24)) + seq_len(24), 3,
+        dimnames = list(c("drop", "one_batch", "full"), paste0("s", seq_len(8))))
+    input["drop", "s1"] <- NA_real_
+    annotation <- data.frame(FullRunName = colnames(input),
+        MS_batch = factor(rep(c("b1", "b2"), each = 4)),
+        condition = factor(rep(c("C", "D"), 4)), row.names = colnames(input))
+    weights <- matrix(1, nrow(input), ncol(input), dimnames = dimnames(input))
+    weights["one_batch", annotation$MS_batch == "b2"] <- 0
+    weights["full", "s1"] <- 0
+    retained <- c("one_batch", "full")
+    expected <- suppressWarnings(limma::removeBatchEffect(input[retained, ],
+        batch = annotation$MS_batch, design = stats::model.matrix(~condition, annotation),
+        weights = weights[retained, ]))
+    wide <- suppressWarnings(correct_with_removeBatchEffect(input, annotation,
+        format = "wide", covariates_cols = "condition", weights = weights,
+        fill_the_missing = "drop_features", details = TRUE))
+    expect_equal(wide$data, expected)
+    expect_identical(wide$support$features$feature_id, retained)
+    expect_identical(wide$support$features$n_observed, c(4L, 7L))
+    expect_identical(wide$support$features$rank, c(2L, 3L))
+
+    long_input <- data.frame(Feature = rep(rownames(input), times = ncol(input)),
+        FullRunName = rep(colnames(input), each = nrow(input)),
+        Intensity = as.vector(input))
+    long <- suppressWarnings(correct_with_removeBatchEffect(long_input,
+        annotation, feature_id_col = "Feature", format = "long",
+        covariates_cols = "condition", weights = weights,
+        fill_the_missing = "drop_features", details = TRUE))
+    restored <- long_to_matrix(long$data, feature_id_col = "Feature")
+    expect_equal(restored[retained, colnames(input)], expected)
+    expect_identical(long$support, wide$support)
+
+    filled <- correct_with_removeBatchEffect(input, annotation, format = "wide",
+        covariates_cols = "condition", weights = 2,
+        fill_the_missing = "fill", fill_value = 0, details = TRUE)
+    expect_false(anyNA(filled$data))
+    expect_identical(filled$support$features$n_observed, rep(8L, 3))
+    expect_true(all(filled$support$features$full_rank))
+
+    # Blocked least squares uses limma's GLS weight floor, even at correlation 0.
+    weights["one_batch", annotation$MS_batch == "b2"] <- 1e-16
+    weights["full", "s1"] <- 1e-15
+    block <- rep(seq_len(4), each = 2)
+    blocked <- suppressWarnings(correct_with_removeBatchEffect(input[retained, ],
+        annotation, format = "wide", covariates_cols = "condition",
+        weights = weights[retained, ], block = block, correlation = 0,
+        details = TRUE))
+    expected_blocked <- suppressWarnings(limma::removeBatchEffect(input[retained, ],
+        batch = annotation$MS_batch, design = stats::model.matrix(~condition, annotation),
+        weights = weights[retained, ], block = block, correlation = 0))
+    expect_equal(blocked$data, expected_blocked)
+    expect_identical(blocked$support$features$n_observed, c(4L, 8L))
+    expect_identical(blocked$support$features$rank, c(2L, 3L))
+})

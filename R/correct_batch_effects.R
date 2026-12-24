@@ -815,11 +815,31 @@ correct_with_ComBat <- function(
 #'   \code{"fill"}. With \code{"keep"}, NA values are passed unchanged to
 #'   \code{limma::removeBatchEffect()}. The design matrix (\code{batch_col} and
 #'   \code{covariates_cols}) must be NA-free for every policy.
-#' @param ... Further arguments passed to
-#'   \code{limma::removeBatchEffect()}.
+#' @param details Logical; return `list(data, support)` with exact-design
+#'   observed support from [pb_design_support()]. The default returns only data.
+#' @param support_contrasts Optional sparse named coefficient contrasts for
+#'   [pb_design_support()]; requires `details = TRUE`. Names identify the
+#'   protected model coefficients or sum-coded batch coefficients reported in
+#'   `support$design_columns`. For a factor `condition` with reference C,
+#'   `list(D_C = c(conditionD = 1))` requests D minus C.
+#' @param ... Further arguments passed to `limma::removeBatchEffect()`. Details
+#'   mode supports `method`, `ndups = 1`, `spacing`, `block`, `correlation`, and
+#'   finite nonnegative scalar or feature-by-sample matrix `weights`. Matrix
+#'   weights match the original matrix dimensions; any supplied dimnames must
+#'   match exactly. Other native arguments, including design overrides, are
+#'   rejected in details mode.
+#' @details Details describe the effective correction input after missing-value
+#'   handling, excluding zero-weight cells. A globally rank-deficient protected
+#'   plus sum-coded batch design errors before fitting. Constant protected
+#'   covariates also error instead of being dropped in this mode. Per-feature deficiency
+#'   is informational and preserves native results and warnings without another
+#'   fit. Neither rank nor contrast estimability establishes correction quality.
+#'   To assess dependence on earlier imputation, call [pb_design_support()]
+#'   separately with an explicit design and the original observed mask.
 #'
 #' @return Matrix if \code{format="wide"}, data.frame if \code{format="long"}
-#'   with batch effects removed
+#'   with batch effects removed. With `details = TRUE`, a list containing this
+#'   result as `data` and the [pb_design_support()] result as `support`.
 #' @examples
 #' data(
 #'     list = c("example_sample_annotation", "example_proteome_matrix"),
@@ -835,6 +855,7 @@ correct_with_ComBat <- function(
 #' )
 #' @seealso \code{\link[limma:removeBatchEffect]{removeBatchEffect}}
 #' @export
+#' @md
 correct_with_removeBatchEffect <- function(
     x,
     sample_annotation,
@@ -847,7 +868,9 @@ correct_with_removeBatchEffect <- function(
     fill_the_missing = "error",
     keep_all = "default",
     ...,
-    fill_value = NULL
+    fill_value = NULL,
+    details = FALSE,
+    support_contrasts = NULL
 ) {
     format <- match.arg(format)
     missing_policy <- .pb_normalize_missing_policy(
@@ -870,6 +893,8 @@ correct_with_removeBatchEffect <- function(
             covariates_cols = covariates_cols,
             fill_the_missing = fill_the_missing,
             fill_value = fill_value,
+            details = details,
+            support_contrasts = support_contrasts,
             ...
         )
         return(corrected_matrix)
@@ -892,7 +917,7 @@ correct_with_removeBatchEffect <- function(
         batch_col = batch_col,
         fill_the_missing = fill_the_missing,
         fill_value = fill_value,
-        warning_message = warning_message,
+        warning_message = if (isTRUE(details)) NULL else warning_message,
         check_samples = FALSE,
         error_message = "format='long' requires a data.frame."
     )
@@ -909,11 +934,13 @@ correct_with_removeBatchEffect <- function(
         covariates_cols = covariates_cols,
         fill_the_missing = fill_the_missing,
         fill_value = fill_value,
+        details = details,
+        support_contrasts = support_contrasts,
         ...
     )
 
-    .post_correction_to_long(
-        corrected_matrix = corrected_matrix,
+    corrected_long <- .post_correction_to_long(
+        corrected_matrix = if (details) corrected_matrix$data else corrected_matrix,
         df_long = df_long,
         feature_id_col = feature_id_col,
         measure_col = measure_col,
@@ -922,6 +949,11 @@ correct_with_removeBatchEffect <- function(
         keep_all = keep_all,
         join_method = "merge"
     )
+    if (details) {
+        list(data = corrected_long, support = corrected_matrix$support)
+    } else {
+        corrected_long
+    }
 }
 
 
@@ -1574,8 +1606,51 @@ run_ComBat_core <- function(
     covariates_cols = NULL,
     fill_the_missing = "error",
     ...,
-    fill_value = NULL
+    fill_value = NULL,
+    details = FALSE,
+    support_contrasts = NULL
 ) {
+    if (!is.logical(details) || length(details) != 1L || is.na(details)) {
+        stop("`details` must be one logical value.", call. = FALSE)
+    }
+    if (!details && !is.null(support_contrasts)) {
+        stop("`support_contrasts` requires `details = TRUE`.", call. = FALSE)
+    }
+    native_args <- list(...)
+    weight_features <- rownames(data_matrix)
+    if (details) {
+        supported <- c("method", "ndups", "spacing", "block", "correlation", "weights")
+        if (length(native_args) && (is.null(names(native_args)) ||
+                anyNA(names(native_args)) || any(!nzchar(names(native_args))) ||
+                anyDuplicated(names(native_args)))) {
+            stop("Details mode requires uniquely named native arguments.", call. = FALSE)
+        }
+        unsupported <- setdiff(names(native_args), supported)
+        if (length(unsupported)) {
+            stop("Unsupported native arguments in details mode: ",
+                paste(unsupported, collapse = ", "), ".", call. = FALSE)
+        }
+        if (!is.null(native_args$ndups) &&
+                !identical(as.double(native_args$ndups), 1)) {
+            stop("Details mode requires `ndups = 1` to retain feature correspondence.",
+                call. = FALSE)
+        }
+        weights <- native_args$weights
+        if (!is.null(weights)) {
+            if (!is.numeric(weights) || any(!is.finite(weights)) || any(weights < 0) ||
+                    !(is.matrix(weights) || (length(weights) == 1L && is.null(dim(weights))))) {
+                stop("Details weights must be finite nonnegative scalars or matrices.",
+                    call. = FALSE)
+            }
+            if (is.matrix(weights) && (!identical(dim(weights), dim(data_matrix)) ||
+                    (!is.null(dimnames(weights)) &&
+                        !identical(dimnames(weights), dimnames(data_matrix))))) {
+                stop("Matrix weights must match the original data dimensions and identifiers.",
+                    call. = FALSE)
+            }
+        }
+    }
+
     .run_matrix_method(
         data_matrix,
         sample_annotation,
@@ -1591,6 +1666,9 @@ run_ComBat_core <- function(
                 stop("Batch column is not present in sample_annotation")
             }
             batches <- droplevels(as.factor(sample_annotation[[batch_col]]))
+            if (details && anyNA(batches)) {
+                stop("Batch design must not contain NA.", call. = FALSE)
+            }
 
             # design matrix (covariates optional, never include batch twice)
             if (!is.null(covariates_cols)) {
@@ -1612,6 +1690,9 @@ run_ComBat_core <- function(
                 covariates <- as.data.frame(
                     sample_annotation[, covariates_cols, drop = FALSE]
                 )
+                if (details && anyNA(covariates)) {
+                    stop("Protected covariates must not contain NA.", call. = FALSE)
+                }
                 covariates[] <- lapply(covariates, function(column_values) {
                     if (is.factor(column_values)) {
                         droplevels(column_values)
@@ -1628,6 +1709,10 @@ run_ComBat_core <- function(
                     logical(1)
                 )]
                 if (length(degenerate_cov)) {
+                    if (details) {
+                        stop("Protected covariates must vary in details mode; no term was removed: ",
+                            paste(degenerate_cov, collapse = ", "), ".", call. = FALSE)
+                    }
                     warning(
                         "Dropping covariates with <2 observed values for removeBatchEffect: ",
                         paste(degenerate_cov, collapse = ", ")
@@ -1647,7 +1732,41 @@ run_ComBat_core <- function(
                 mod <- model.matrix(~1, data = sample_annotation)
             }
 
-            removeBatchEffect(data_matrix, batch = batches, design = mod, ...)
+            support <- NULL
+            if (details) {
+                # Use the same sum coding as the native batch argument; passing
+                # this block as covariates would instead center it in limma.
+                batch <- batches
+                stats::contrasts(batch) <- stats::contr.sum(levels(batch))
+                batch_design <- stats::model.matrix(~batch)[, -1L, drop = FALSE]
+                design <- cbind(mod, batch_design)
+                rownames(design) <- colnames(data_matrix)
+                observed <- is.finite(data_matrix)
+                if (!is.null(native_args$weights)) {
+                    if (is.matrix(native_args$weights) &&
+                            nrow(native_args$weights) != nrow(data_matrix)) {
+                        native_args$weights <- native_args$weights[
+                            match(rownames(data_matrix), weight_features), , drop = FALSE]
+                    }
+                    # limma's GLS branch excludes weights below 1e-15.
+                    usable_weights <- if (!is.null(native_args$block) &&
+                            match.arg(native_args$method, c("ls", "robust")) == "ls") {
+                        native_args$weights >= 1e-15
+                    } else {
+                        native_args$weights > 0
+                    }
+                    observed <- observed & usable_weights
+                }
+                support <- pb_design_support(design, observed, support_contrasts)
+                if (!support$global$full_rank) {
+                    stop("removeBatchEffect joint design is non-estimable: rank ",
+                        support$global$rank, " for ", support$global$n_columns,
+                        " columns; no fit was performed.", call. = FALSE)
+                }
+            }
+            corrected <- do.call(removeBatchEffect,
+                c(list(x = data_matrix, batch = batches, design = mod), native_args))
+            if (details) list(data = corrected, support = support) else corrected
         }
     )
 }

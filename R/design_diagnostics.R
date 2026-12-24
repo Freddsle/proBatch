@@ -1,3 +1,195 @@
+#' Diagnose observed support for an exact numeric design
+#'
+#' Reports rank and estimability without fitting a response or changing the
+#' supplied model. Partial rank does not imply that every contrast is
+#' non-estimable. Support concerns the declared fixed design, not uncertainty,
+#' successful correction, or identifiability of a latent model.
+#'
+#' @param design Finite sample-by-coefficient numeric matrix with unique IDs.
+#'   Rows are aligned to the sample columns of `observed` by identifier.
+#' @param observed Logical feature-by-sample matrix with unique IDs and no
+#'   missing values. `TRUE` means an observed measurement with positive fitting
+#'   weight. The caller owns construction of this mask.
+#' @param contrasts `NULL`, or a named list of finite numeric coefficient
+#'   vectors. Each vector is named by design columns; omitted weights are zero.
+#' @return A list containing `policy`, `tolerance`, `design_columns`, `global`
+#'   (`n_samples`, `n_columns`, `rank`, `full_rank`), and `features` (a data frame
+#'   with `feature_id`, `n_observed`, `rank`, `full_rank`). `contrasts` is `NULL`
+#'   or a list of `global` named logical values and a `features` logical matrix
+#'   with features in rows and requested contrasts in columns.
+#' @details Policy `observed-design-qr-v2` applies QR rank and relative Euclidean
+#'   null-space estimability tests at `1e-7` after centering and scaling each
+#'   design separately. Centering requires a nonzero constant column;
+#'   `X_new = X %*% T` transforms contrasts to `t(T) %*% c`. Global diagnostics
+#'   use all samples; feature diagnostics use `TRUE` cells. Without observations,
+#'   rank is zero and only zero contrasts are estimable. Results describe the
+#'   supplied mask, including before imputation. Cancellation, underflow,
+#'   overflow and near-threshold decisions limit invariance; variation lost to
+#'   rounding cannot be recovered. Required contrast transformations outside
+#'   numerical range raise an error. A fitting engine's rank can differ.
+#' @export
+#' @md
+#' @examples
+#' # Two C/D/E batches; C is the reference condition.
+#' design <- cbind(intercept = 1, D = rep(c(0, 1, 0), 2),
+#'     E = rep(c(0, 0, 1), 2), batch2 = rep(c(0, 1), each = 3))
+#' rownames(design) <- paste0("s", 1:6)
+#' observed <- matrix(TRUE, 3, 6,
+#'     dimnames = list(c("complete", "no_E", "no_C"), rownames(design)))
+#' observed["no_E", c(3, 6)] <- FALSE
+#' observed["no_C", c(1, 4)] <- FALSE
+#' support <- pb_design_support(design, observed, list(D_C = c(D = 1)))
+#' support$features # Both incomplete features have deficient rank.
+#' support$contrasts$features # D-C remains estimable for no_E, but not no_C.
+pb_design_support <- function(design, observed, contrasts = NULL) {
+    if (!is.matrix(observed) || !is.logical(observed) ||
+            any(dim(observed) == 0L) || anyNA(observed)) {
+        stop("`observed` must be a nonempty logical matrix without NA.",
+            call. = FALSE)
+    }
+    .pb_validate_identifiers(rownames(observed), "`observed` features")
+    design <- pb_validate_design(design, colnames(observed))
+    tolerance <- 1e-7
+    contrast_matrix <- NULL
+    if (!is.null(contrasts)) {
+        if (!is.list(contrasts) || !length(contrasts)) {
+            stop("`contrasts` must be NULL or a nonempty named list.",
+                call. = FALSE)
+        }
+        .pb_validate_identifiers(names(contrasts), "`contrasts`")
+        contrast_matrix <- matrix(0, ncol(design), length(contrasts),
+            dimnames = list(colnames(design), names(contrasts)))
+        for (i in seq_along(contrasts)) {
+            value <- contrasts[[i]]
+            if (!is.numeric(value) || !is.null(dim(value)) ||
+                    any(!is.finite(value))) {
+                stop("Each contrast must be a finite named numeric vector.",
+                    call. = FALSE)
+            }
+            positions <- pb_match_identifiers(names(value), colnames(design),
+                extras = "ignore")
+            contrast_matrix[positions, i] <- value
+        }
+    }
+
+    global <- .pb_design_support_pattern(design, contrast_matrix, tolerance)
+    feature_rank <- integer(nrow(observed))
+    estimable <- if (is.null(contrasts)) NULL else matrix(FALSE,
+        nrow(observed), length(contrasts),
+        dimnames = list(rownames(observed), names(contrasts)))
+    patterns <- apply(observed, 1L, function(mask) {
+        paste0(as.integer(mask), collapse = "")
+    })
+    for (rows in split(seq_len(nrow(observed)), patterns)) {
+        mask <- observed[rows[[1L]], ]
+        support <- if (all(mask)) global else .pb_design_support_pattern(
+            design[mask, , drop = FALSE], contrast_matrix, tolerance)
+        feature_rank[rows] <- support$rank
+        if (!is.null(estimable)) {
+            estimable[rows, ] <- rep(support$estimable, each = length(rows))
+        }
+    }
+    list(
+        policy = "observed-design-qr-v2",
+        tolerance = tolerance,
+        design_columns = colnames(design),
+        global = list(n_samples = nrow(design), n_columns = ncol(design),
+            rank = global$rank, full_rank = global$rank == ncol(design)),
+        features = data.frame(feature_id = rownames(observed),
+            n_observed = as.integer(rowSums(observed)), rank = feature_rank,
+            full_rank = feature_rank == ncol(design), stringsAsFactors = FALSE),
+        contrasts = if (is.null(contrasts)) NULL else list(
+            global = stats::setNames(global$estimable, names(contrasts)),
+            features = estimable)
+    )
+}
+
+.pb_design_support_pattern <- function(design, contrasts, tolerance) {
+    if (!nrow(design)) {
+        return(list(rank = 0L, estimable = if (is.null(contrasts)) NULL else
+            colSums(contrasts != 0) == 0L))
+    }
+
+    lower <- apply(design, 2L, min)
+    upper <- apply(design, 2L, max)
+    constant <- lower == upper
+    anchor <- which(constant & lower != 0)[1L]
+    center <- numeric(ncol(design))
+    if (!is.na(anchor)) {
+        # Subtract before scaling so large offsets do not hide small variation.
+        # Halving the endpoints avoids overflow when their sum is too large.
+        center <- lower / 2 + upper / 2
+        center[constant] <- lower[constant]
+        center[anchor] <- 0
+    }
+    centered <- sweep(design, 2L, center, "-")
+    scale <- apply(abs(centered), 2L, max)
+    scale[scale == 0] <- 1
+    standardized <- sweep(centered, 2L, scale, "/")
+    decomposition <- base::qr(standardized, tol = tolerance, LAPACK = FALSE)
+    rank <- decomposition$rank
+    estimable <- NULL
+    if (!is.null(contrasts)) {
+        if (rank == ncol(design)) {
+            estimable <- rep(TRUE, ncol(contrasts))
+        } else if (rank == 0L) {
+            estimable <- colSums(contrasts != 0) == 0L
+        } else {
+            for (i in seq_len(ncol(contrasts))) {
+                contrasts[, i] <- .pb_design_support_contrast(contrasts[, i],
+                    center, scale, anchor, lower)
+            }
+            # Pivoted X = [X1, X1 A]. Its null space is spanned by [-A; I].
+            R <- base::qr.R(decomposition)
+            independent <- seq_len(rank)
+            dependent <- seq.int(rank + 1L, ncol(design))
+            A <- backsolve(R[independent, independent, drop = FALSE],
+                R[independent, dependent, drop = FALSE])
+            null_basis <- base::qr.Q(base::qr(
+                rbind(-A, diag(length(dependent))), LAPACK = TRUE))
+            pivoted <- contrasts[decomposition$pivot, , drop = FALSE]
+            residual <- crossprod(null_basis, pivoted)
+            estimable <- sqrt(colSums(residual^2)) <=
+                tolerance * sqrt(colSums(pivoted^2))
+        }
+    }
+    list(rank = rank, estimable = estimable)
+}
+
+.pb_design_support_contrast <- function(value, center, scale, anchor, lower) {
+    if (!any(value != 0)) return(value)
+    centered <- value
+    shifted <- which(center != 0)
+    if (length(shifted)) {
+        centered[shifted] <- value[shifted] -
+            center[shifted] * (value[anchor] / lower[anchor])
+        if (any(!is.finite(centered))) {
+            # Retry with a common scale to leave room for centering factors.
+            # Keep direct arithmetic first so exact row-function contrasts
+            # share the design's cancellation.
+            value <- value / max(abs(value)) / max(1, abs(center))
+            centered <- value
+            centered[shifted] <- value[shifted] -
+                center[shifted] * (value[anchor] / lower[anchor])
+        }
+    }
+    if (any(!is.finite(centered)) || !any(centered != 0)) {
+        stop("Contrast reparameterization exceeds numerical range.", call. = FALSE)
+    }
+    transformed <- centered / scale
+    if (any(!is.finite(transformed)) ||
+            any(centered != 0 & transformed == 0)) {
+        # Only ratios matter. Log magnitudes avoid overflow/underflow before
+        # the common normalization when column units span a very wide range.
+        nonzero <- centered != 0
+        magnitude <- log(abs(centered[nonzero])) - log(scale[nonzero])
+        transformed <- numeric(length(value))
+        transformed[nonzero] <- sign(centered[nonzero]) *
+            exp(magnitude - max(magnitude))
+    }
+    transformed / max(abs(transformed))
+}
+
 #' Validate batch/design annotations
 #'
 #' @inheritParams proBatch
@@ -28,7 +220,7 @@ validate_batch_design <- function(
     sample_id_col = NULL,
     strict = TRUE
 ) {
-    if (is.null(sample_annotation) || !is.data.frame(sample_annotation)) {
+    if (!is.data.frame(sample_annotation)) {
         stop("sample_annotation must be a data.frame.")
     }
     if (is.null(batch_col) || !nzchar(batch_col)) {
@@ -208,13 +400,9 @@ validate_batch_design <- function(
                 condition_values <- sample_annotation[[condition_col]][idx]
                 batch_values_idx <- batch_values[idx]
 
-                pairs <- split(condition_values, batch_values_idx)
-                nested <- all(
-                    vapply(
-                        pairs,
-                        function(x) length(unique(x)) == 1,
-                        logical(1)
-                    )
+                nested <- .pb_is_nested(
+                    child = batch_values_idx,
+                    parent = condition_values
                 )
                 if (nested) {
                     warnings <- c(
@@ -348,7 +536,7 @@ summarize_design <- function(
     covariates = NULL,
     add_intercept = TRUE
 ) {
-    if (is.null(sample_annotation) || !is.data.frame(sample_annotation)) {
+    if (!is.data.frame(sample_annotation)) {
         stop("sample_annotation must be a data.frame.")
     }
     if (is.null(batch_col) || !nzchar(batch_col)) {
@@ -486,22 +674,20 @@ summarize_design <- function(
     )]
 
     rare_levels <- data.frame()
-    if (length(factor_cols)) {
-        for (col in factor_cols) {
-            f <- as.factor(design_df[[col]])
-            counts <- table(f, useNA = "no")
-            rare <- counts[counts <= 1]
-            if (length(rare)) {
-                rare_levels <- rbind(
-                    rare_levels,
-                    data.frame(
-                        variable = col,
-                        level = names(rare),
-                        n = as.integer(rare),
-                        stringsAsFactors = FALSE
-                    )
+    for (col in factor_cols) {
+        f <- as.factor(design_df[[col]])
+        counts <- table(f, useNA = "no")
+        rare <- counts[counts <= 1]
+        if (length(rare)) {
+            rare_levels <- rbind(
+                rare_levels,
+                data.frame(
+                    variable = col,
+                    level = names(rare),
+                    n = as.integer(rare),
+                    stringsAsFactors = FALSE
                 )
-            }
+            )
         }
     }
 
@@ -578,7 +764,7 @@ summarize_design <- function(
 #' meta <- example_ecoli_data$all_metadata
 #' detect_nested_batches(meta, batch_cols = c("Lab", "Condition"))
 detect_nested_batches <- function(sample_annotation, batch_cols) {
-    if (is.null(sample_annotation) || !is.data.frame(sample_annotation)) {
+    if (!is.data.frame(sample_annotation)) {
         stop("sample_annotation must be a data.frame.")
     }
     if (is.null(batch_cols) || length(batch_cols) < 2) {
@@ -718,18 +904,14 @@ detect_outlier_samples <- function(
     pbf_name = NULL
 ) {
     if (is(data_matrix, "ProBatchFeatures")) {
-        object <- data_matrix
-        assay_name <- .pb_resolve_assay_for_input(
-            object = object,
-            pbf_name = pbf_name
-        )
-        data_matrix <- pb_assay_matrix(object, assay = assay_name)
-        sample_annotation <- .pb_default_sample_annotation(
-            object = object,
+        resolved <- .pb_resolve_sample_input(
+            data_matrix = data_matrix,
             sample_annotation = sample_annotation,
             sample_id_col = "FullRunName",
-            sample_ids = colnames(data_matrix)
+            pbf_name = pbf_name
         )
+        data_matrix <- resolved$data_matrix
+        sample_annotation <- resolved$sample_annotation
     }
 
     if (is.null(data_matrix)) {
@@ -796,8 +978,7 @@ detect_outlier_samples <- function(
             out[, c("sample_id", "batch", "mdist", "is_outlier"), drop = FALSE]
         batch_summary <- .pb_outlier_batch_summary(out)
         if (
-            isTRUE(robust) &&
-                isTRUE(fit$used_robust) &&
+            isTRUE(fit$used_robust) &&
                 .pb_has_pathological_outlier_batches(batch_summary)
         ) {
             fit <- .pb_outlier_fit(
@@ -882,7 +1063,7 @@ subbatch_detection <- function(
         stop("sample_annotation must be a data.frame.")
     }
 
-    if (is.null(sample_annotation) || !is.data.frame(sample_annotation)) {
+    if (!is.data.frame(sample_annotation)) {
         stop("sample_annotation must be a data.frame.")
     }
     if (is.null(batch_col) || !nzchar(batch_col)) {
@@ -953,37 +1134,29 @@ subbatch_detection <- function(
 
         if (n_batch >= 3) {
             max_k <- min(k_max, n_batch - 1)
-            if (max_k >= 2) {
-                ch_scores <- rep(NA_real_, max_k)
-                clusters <- vector("list", max_k)
+            ch_scores <- rep(NA_real_, max_k)
+            clusters <- vector("list", max_k)
+            if (method == "hclust") {
+                hc <- stats::hclust(stats::dist(batch_scores), method = "ward.D2")
+            }
 
-                for (k in 2:max_k) {
-                    if (method == "kmeans") {
-                        km <-
-                            stats::kmeans(
-                                batch_scores,
-                                centers = k,
-                                nstart = 10
-                            )
-                        cluster_k <- km$cluster
-                    } else {
-                        hc <- stats::hclust(
-                            stats::dist(batch_scores),
-                            method = "ward.D2"
-                        )
-                        cluster_k <- stats::cutree(hc, k = k)
-                    }
-                    clusters[[k]] <- cluster_k
-                    ch_scores[k] <- .pb_ch_index(batch_scores, cluster_k)
+            for (k in 2:max_k) {
+                if (method == "kmeans") {
+                    cluster_k <- stats::kmeans(
+                        batch_scores, centers = k, nstart = 10
+                    )$cluster
+                } else {
+                    cluster_k <- stats::cutree(hc, k = k)
                 }
+                clusters[[k]] <- cluster_k
+                ch_scores[k] <- .pb_ch_index(batch_scores, cluster_k)
+            }
 
-                valid_idx <- which(is.finite(ch_scores))
-                valid_idx <- valid_idx[valid_idx >= 2]
-                if (length(valid_idx)) {
-                    chosen_k <- valid_idx[which.max(ch_scores[valid_idx])]
-                    cluster <- clusters[[chosen_k]]
-                    within_disp <- .pb_within_dispersion(batch_scores, cluster)
-                }
+            valid_idx <- which(is.finite(ch_scores))
+            if (length(valid_idx)) {
+                chosen_k <- valid_idx[which.max(ch_scores[valid_idx])]
+                cluster <- clusters[[chosen_k]]
+                within_disp <- .pb_within_dispersion(batch_scores, cluster)
             }
         }
 
@@ -1051,9 +1224,6 @@ subbatch_detection <- function(
 }
 
 .pb_has_default_rownames <- function(df) {
-    if (is.null(df) || !is.data.frame(df)) {
-        return(FALSE)
-    }
     rn <- attr(df, "row.names")
     n <- nrow(df)
     is.integer(rn) && length(rn) == 2L && is.na(rn[1L]) && identical(rn[2L], -n)
@@ -1065,10 +1235,6 @@ subbatch_detection <- function(
 }
 
 .pb_align_annotation_to_matrix <- function(sample_annotation, sample_ids) {
-    if (is.null(sample_annotation)) {
-        return(NULL)
-    }
-
     sample_annotation <- as.data.frame(sample_annotation)
 
     candidate_cols <- c("sample_id", "FullRunName", "Run")
@@ -1215,14 +1381,6 @@ subbatch_detection <- function(
 }
 
 .pb_has_pathological_outlier_batches <- function(batch_summary) {
-    if (
-        is.null(batch_summary) ||
-            !nrow(batch_summary) ||
-            nrow(batch_summary) < 2
-    ) {
-        return(FALSE)
-    }
-
     pct <- batch_summary$pct_outliers
     n_complete <- sum(pct == 100, na.rm = TRUE)
     n_incomplete <- sum(pct < 100, na.rm = TRUE)
@@ -1243,11 +1401,7 @@ subbatch_detection <- function(
             batch = as.character(batch_value),
             n_samples = sum(idx),
             n_outliers = sum(outlier_df$is_outlier[idx], na.rm = TRUE),
-            pct_outliers = if (sum(idx)) {
-                100 * mean(outlier_df$is_outlier[idx], na.rm = TRUE)
-            } else {
-                NA_real_
-            },
+            pct_outliers = 100 * mean(outlier_df$is_outlier[idx], na.rm = TRUE),
             stringsAsFactors = FALSE
         )
     })
@@ -1314,63 +1468,27 @@ subbatch_detection <- function(
 }
 
 .pb_nested_suggestion <- function(adjacency, equivalent = NULL) {
-    if (is.null(adjacency) || !nrow(adjacency)) {
-        if (length(equivalent)) {
-            eq_text <- vapply(
-                equivalent,
-                function(x) paste(x, collapse = " <-> "),
-                character(1)
-            )
-            return(sprintf(
-                "Equivalent partitions detected: %s",
-                paste(eq_text, collapse = "; ")
-            ))
-        }
-        return("No nesting relations detected.")
-    }
-    incoming <- colSums(adjacency)
-    outgoing <- rowSums(adjacency)
-    higher <- names(which(outgoing > 0 & incoming == 0))
-    lower <- names(which(incoming > 0 & outgoing == 0))
-    intermediate <- names(which(incoming > 0 & outgoing > 0))
-    standalone <- names(which(incoming == 0 & outgoing == 0))
-
     suggestions <- character()
-    if (length(higher)) {
-        suggestions <- c(
-            suggestions,
-            sprintf(
-                "Higher-level candidates (often random effects): %s",
-                paste(higher, collapse = ", ")
-            )
+    if (!is.null(adjacency) && nrow(adjacency)) {
+        incoming <- colSums(adjacency)
+        outgoing <- rowSums(adjacency)
+        groups <- list(
+            "Higher-level candidates (often random effects): %s" =
+                names(which(outgoing > 0 & incoming == 0)),
+            "Lower-level candidates (often fixed/technical): %s" =
+                names(which(incoming > 0 & outgoing == 0)),
+            "Intermediate nesting levels: %s" =
+                names(which(incoming > 0 & outgoing > 0)),
+            "No nesting detected for: %s" =
+                names(which(incoming == 0 & outgoing == 0))
         )
-    }
-    if (length(lower)) {
-        suggestions <- c(
-            suggestions,
-            sprintf(
-                "Lower-level candidates (often fixed/technical): %s",
-                paste(lower, collapse = ", ")
-            )
-        )
-    }
-    if (length(intermediate)) {
-        suggestions <- c(
-            suggestions,
-            sprintf(
-                "Intermediate nesting levels: %s",
-                paste(intermediate, collapse = ", ")
-            )
-        )
-    }
-    if (length(standalone)) {
-        suggestions <- c(
-            suggestions,
-            sprintf(
-                "No nesting detected for: %s",
-                paste(standalone, collapse = ", ")
-            )
-        )
+        for (template in names(groups)) {
+            members <- groups[[template]]
+            if (length(members)) {
+                suggestions <- c(suggestions,
+                    sprintf(template, paste(members, collapse = ", ")))
+            }
+        }
     }
     if (length(equivalent)) {
         eq_text <- vapply(

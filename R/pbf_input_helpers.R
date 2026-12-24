@@ -123,6 +123,37 @@
     annotation
 }
 
+.pb_resolve_sample_input <- function(
+    data_matrix,
+    sample_annotation,
+    sample_id_col,
+    pbf_name = NULL,
+    sample_annotation_missing = FALSE,
+    require_annotation = FALSE
+) {
+    if (is(data_matrix, "ProBatchFeatures")) {
+        object <- data_matrix
+        assay_name <- .pb_resolve_assay_for_input(
+            object = object,
+            pbf_name = pbf_name
+        )
+        data_matrix <- pb_assay_matrix(object, assay = assay_name)
+        sample_annotation <- .pb_default_sample_annotation(
+            object = object,
+            sample_annotation = if (sample_annotation_missing) {
+                NULL
+            } else {
+                sample_annotation
+            },
+            sample_id_col = sample_id_col,
+            sample_ids = colnames(data_matrix)
+        )
+    } else if (sample_annotation_missing && require_annotation) {
+        stop("`sample_annotation` must be provided.")
+    }
+    list(data_matrix = data_matrix, sample_annotation = sample_annotation)
+}
+
 .pb_default_feature_annotation <- function(
     object,
     assay_name,
