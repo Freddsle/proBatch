@@ -2,6 +2,7 @@ test_that("pvca_plot", {
     pb_test_load_example_data()
 
     matrix_test <- example_proteome_matrix[1:150, ]
+    warn <- getOption("warn")
     pb_test_expect_warnings(
         pvca <- plot_PVCA(
             matrix_test,
@@ -35,6 +36,7 @@ test_that("pvca_plot", {
 
     expect_equal(pvca$data$category[1], "biological")
     expect_equal(pvca$data$category[3], "technical")
+    expect_identical(getOption("warn"), warn)
 })
 
 test_that("calculate_PVCA rejects factors without sampled variation", {

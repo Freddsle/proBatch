@@ -1035,6 +1035,8 @@ plot_heatmap_generic <-
     factors_for_PVCA,
     pca_threshold
 ) {
+    # pvcaBatchAssess() leaves options(warn = -1) behind.
+    withr::local_options(warn = getOption("warn"))
     covrts.annodf <- AnnotatedDataFrame(data = sample_annotation)
     expr_set <- ExpressionSet(
         assayData = data_matrix,
