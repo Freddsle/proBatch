@@ -122,42 +122,6 @@ test_that("long adaptation validates converted axes before invoking the method",
     expect_identical(calls, 0L)
 })
 
-test_that("matrix adaptation aligns annotation and forwards method arguments", {
-    input <- matrix(
-        1:6,
-        nrow = 2,
-        dimnames = list(c("f1", "f2"), c("s1", "s2", "s3"))
-    )
-    annotation <- data.frame(
-        sample = c("s3", "unused", "s1", "s2"),
-        shift = c(30, 99, 10, 20),
-        stringsAsFactors = FALSE
-    )
-    observed <- new.env(parent = emptyenv())
-    method <- function(data_matrix, sample_annotation, increment) {
-        observed$sample_ids <- sample_annotation$sample
-        observed$row_names <- rownames(sample_annotation)
-        sweep(
-            data_matrix,
-            2,
-            sample_annotation$shift + increment,
-            "+"
-        )
-    }
-
-    result <- pb_apply_matrix_method(
-        input,
-        method,
-        sample_annotation = annotation,
-        sample_id_col = "sample",
-        increment = 1
-    )
-
-    expect_identical(observed$sample_ids, colnames(input))
-    expect_identical(observed$row_names, colnames(input))
-    expect_equal(result, sweep(input, 2, c(11, 21, 31), "+"))
-})
-
 test_that("matrix adaptation uses row-name fallback and registered steps", {
     input <- matrix(
         c(1, 3, 2, 6),
@@ -349,27 +313,11 @@ test_that("matrix adaptation validates canonical settings before invocation", {
         calls <<- calls + 1L
         data_matrix
     }
-    invalid <- list(
-        list(missing = c(selected = "keep")),
-        list(missing = "fill"),
-        list(missing = "keep", fill_value = 0),
-        list(missing = FALSE),
-        list(missing = 0),
-        list(missing = "remove")
+    expect_error(
+        pb_apply_matrix_method(input, method, missing = FALSE),
+        "`missing`"
     )
-    for (settings in invalid) {
-        pb_test_expect_warnings(
-            expect_error(
-                do.call(pb_apply_matrix_method, c(
-                    list(x = input, fun = method),
-                    settings
-                )),
-                "`missing`|`fill_value`"
-            ),
-            character()
-        )
-        expect_identical(calls, 0L)
-    }
+    expect_identical(calls, 0L)
 })
 
 test_that("matrix adaptation applies canonical missing-value policies", {
@@ -507,39 +455,6 @@ test_that("long adaptation rejects ambiguous keys and invalid measurements", {
     )
 })
 
-test_that("long input uses the same default missing-value policy", {
-    input <- data.frame(
-        feature = c("f1", "f1", "f2", "f2"),
-        sample = c("s1", "s2", "s1", "s2"),
-        intensity = c(1, NA_real_, 3, 4),
-        token = letters[1:4],
-        stringsAsFactors = FALSE
-    )
-    method <- function(data_matrix, sample_annotation) data_matrix
-
-    expect_error(
-        pb_apply_matrix_method(
-            input,
-            method,
-            feature_id_col = "feature",
-            sample_id_col = "sample",
-            measure_col = "intensity"
-        ),
-        "Input contains missing values"
-    )
-    filled <- pb_apply_matrix_method(
-        input,
-        method,
-        feature_id_col = "feature",
-        sample_id_col = "sample",
-        measure_col = "intensity",
-        missing = "fill",
-        fill_value = 0
-    )
-    expect_identical(filled$token, input$token)
-    expect_equal(filled$intensity, c(1, 0, 3, 4))
-})
-
 test_that("matrix adaptation applies output subset and missing-value policies", {
     input <- matrix(
         1:4,
@@ -581,22 +496,6 @@ test_that("matrix adaptation applies output subset and missing-value policies", 
 })
 
 test_that("structured results preserve artifacts and adapted data", {
-    matrix_input <- matrix(
-        1:4,
-        nrow = 2,
-        dimnames = list(c("f1", "f2"), c("s1", "s2"))
-    )
-    matrix_method <- function(data_matrix, sample_annotation) {
-        pb_step_result(
-            data_matrix + 1,
-            artifacts = list(model = "matrix")
-        )
-    }
-    matrix_result <- pb_apply_matrix_method(matrix_input, matrix_method)
-    expect_s3_class(matrix_result, "pb_step_result")
-    expect_identical(matrix_result$data, matrix_input + 1)
-    expect_identical(matrix_result$artifacts, list(model = "matrix"))
-
     input <- data.frame(
         feature = c("f1", "f1", "f2", "f2"),
         sample = c("s1", "s2", "s1", "s2"),

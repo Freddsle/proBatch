@@ -25,7 +25,6 @@ test_that("single_feature_plot", {
     expect_equal(single_feature$plot_env$vline_color, "red")
 })
 
-
 test_that("peptides_of_one_protein_plot", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -71,7 +70,6 @@ test_that("peptides_of_one_protein_plot", {
     expect_equal(peptides_plot$plot_env$vline_color, "red")
 })
 
-
 test_that("spike_in_peptides_plot", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -105,7 +103,6 @@ test_that("spike_in_peptides_plot", {
     expect_equal(spike_in$plot_env$vline_color, NULL)
 })
 
-
 test_that("iRT_peptides_plot", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -133,7 +130,6 @@ test_that("iRT_peptides_plot", {
     expect_equal(iRT$plot_env$order_col, "order")
     expect_equal(iRT$plot_env$vline_color, "red")
 })
-
 
 test_that("fitting_trend_plots", {
     data(example_proteome, package = "proBatch")
@@ -219,51 +215,17 @@ make_feature_pbf_fixture <- function() {
     )
 }
 
-test_that("feature-level diagnostics accept PBF and rowname-based annotation", {
-    fixture <- make_feature_pbf_fixture()
-    pbf <- fixture$pbf
-    matrix_small <- fixture$matrix_small
-    sample_ann <- fixture$sample_ann
-    peptide_ann <- fixture$peptide_ann
-
-    sample_ann_row <- sample_ann
-    rownames(sample_ann_row) <- sample_ann_row$FullRunName
-    sample_ann_row$FullRunName <- NULL
-
-    feature_id <- rownames(matrix_small)[1]
-    single_feature <- suppressWarnings(plot_single_feature(
-        feature_name = feature_id,
-        df_long = pbf,
-        sample_annotation = sample_ann_row
-    ))
-    expect_s3_class(single_feature, "ggplot")
-
-    gene_counts <- table(peptide_ann$Gene)
-    gene_target <- names(gene_counts[gene_counts >= 2])[1]
-    if (!length(gene_target) || is.na(gene_target)) {
-        skip(
-            "Need at least one protein with >=2 peptides for protein panel test."
-        )
-    }
-
-    rownames(peptide_ann) <- peptide_ann$peptide_group_label
-    peptide_ann$peptide_group_label <- NULL
-
-    protein_plot <- suppressWarnings(plot_peptides_of_one_protein(
-        protein_name = gene_target,
-        peptide_annotation = peptide_ann,
-        protein_col = "Gene",
-        df_long = pbf,
-        sample_annotation = sample_ann_row
-    ))
-    expect_s3_class(protein_plot, "ggplot")
-})
-
 test_that("feature-level single/protein plots support explicit PBF assay selection", {
     fixture <- make_feature_pbf_fixture()
     pbf <- fixture$pbf
     sample_ann <- fixture$sample_ann
     peptide_ann <- fixture$peptide_ann
+    # The same annotations with their identifiers only in the row names
+    sample_ann_rows <- data.frame(sample_ann, row.names = "FullRunName")
+    peptide_ann_rows <- data.frame(
+        peptide_ann,
+        row.names = "peptide_group_label"
+    )
 
     current_assay <- pb_current_assay(pbf)
     raw_assay <- names(pbf)[1]
@@ -272,7 +234,7 @@ test_that("feature-level single/protein plots support explicit PBF assay selecti
     single_default <- suppressWarnings(plot_single_feature(
         feature_name = feature_id,
         df_long = pbf,
-        sample_annotation = sample_ann
+        sample_annotation = sample_ann_rows
     ))
     single_current <- suppressWarnings(plot_single_feature(
         feature_name = feature_id,
@@ -303,18 +265,13 @@ test_that("feature-level single/protein plots support explicit PBF assay selecti
 
     gene_counts <- table(peptide_ann$Gene)
     gene_target <- names(gene_counts[gene_counts >= 2])[1]
-    if (!length(gene_target) || is.na(gene_target)) {
-        skip(
-            "Need at least one protein with >=2 peptides for assay selection test."
-        )
-    }
 
     protein_default <- suppressWarnings(plot_peptides_of_one_protein(
         protein_name = gene_target,
-        peptide_annotation = peptide_ann,
+        peptide_annotation = peptide_ann_rows,
         protein_col = "Gene",
         df_long = pbf,
-        sample_annotation = sample_ann
+        sample_annotation = sample_ann_rows
     ))
     protein_current <- suppressWarnings(plot_peptides_of_one_protein(
         protein_name = gene_target,
@@ -373,7 +330,6 @@ test_that("fitting diagnostics accept ProBatchFeatures inputs", {
     ))
     expect_s3_class(fit_plot, "ggplot")
 })
-
 
 test_that("protein peptide plots honor base_size", {
     df <- data.frame(

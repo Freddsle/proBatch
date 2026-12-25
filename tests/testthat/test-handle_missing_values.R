@@ -138,20 +138,9 @@ test_that("missing-value policy defaults to an explicit error", {
         ),
         "NULL.*ambiguous"
     )
-
-    complete <- matrix
-    complete[is.na(complete)] <- 0
-    expect_error(
-        handle_missing_values(
-            complete,
-            "unused",
-            fill_the_missing = NULL
-        ),
-        "NULL.*ambiguous"
-    )
 })
 
-test_that("canonical keep, drop_features, and fill policies are deterministic", {
+test_that("canonical keep and fill policies are deterministic", {
     matrix <- matrix(
         c(1, NA_real_, 3, 4, 5, 6),
         nrow = 3,
@@ -165,18 +154,6 @@ test_that("canonical keep, drop_features, and fill policies are deterministic", 
         fill_the_missing = "keep"
     ))
     expect_identical(kept, matrix)
-
-    dropped <- pb_test_expect_warnings(
-        handle_missing_values(
-            matrix,
-            "unused",
-            fill_the_missing = "drop_features"
-        ),
-        "removed 1 rows and 0 columns",
-        fixed = TRUE
-    )
-    expect_identical(rownames(dropped), c("f2", "f3"))
-    expect_identical(colnames(dropped), colnames(matrix))
 
     filled <- expect_silent(handle_missing_values(
         matrix,

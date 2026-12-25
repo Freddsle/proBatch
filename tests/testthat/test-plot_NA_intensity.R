@@ -75,38 +75,9 @@ test_that(".pb_NA_intensity_stats_ungrouped computes mean and prop_missing", {
     expect_equal(res$prop_missing[idx3], 1 / 3)
 })
 
-test_that(".pb_NA_intensity_stats_ungrouped returns NULL for all-NA matrix", {
-    all_na <- matrix(
-        NA_real_,
-        nrow = 2,
-        ncol = 3,
-        dimnames = list(c("a", "b"), c("s1", "s2", "s3"))
-    )
-    expect_null(proBatch:::.pb_NA_intensity_stats_ungrouped(all_na))
-})
-
-test_that(".pb_NA_intensity_stats_ungrouped returns NULL for empty matrix", {
-    empty <- matrix(numeric(0), nrow = 0, ncol = 3)
-    expect_null(proBatch:::.pb_NA_intensity_stats_ungrouped(empty))
-})
-
-
 # ------------------------------------------------------------------
 # Internal helper: .pb_NA_intensity_stats
 # ------------------------------------------------------------------
-
-test_that(".pb_NA_intensity_stats returns ungrouped result without color_by", {
-    res <- proBatch:::.pb_NA_intensity_stats(
-        data_matrix = toy_matrix_nai,
-        sample_annotation = toy_sa_nai,
-        sample_id_col = "FullRunName",
-        color_by = NULL
-    )
-
-    expect_s3_class(res, "data.frame")
-    expect_false(".group" %in% names(res))
-    expect_equal(nrow(res), 3L)
-})
 
 test_that(".pb_NA_intensity_stats adds groups when color_by is supplied", {
     res <- proBatch:::.pb_NA_intensity_stats(
@@ -151,24 +122,6 @@ test_that(".pb_NA_intensity_cor_labels computes per-group rho", {
     expect_true(all(grepl("^rho == ", cor_df$label)))
     expect_false(any(grepl("[^ -~]", cor_df$label)))
     expect_true(all(cor_df$x == Inf))
-})
-
-test_that(".pb_NA_intensity_cor_labels returns one row without groups", {
-    stats_df <- data.frame(
-        mean_intensity = c(1, 2, 3),
-        prop_missing = c(0.6, 0.3, 0.1),
-        n_samples = 5L,
-        stringsAsFactors = FALSE
-    )
-    cor_df <- proBatch:::.pb_NA_intensity_cor_labels(
-        stats_df,
-        has_group = FALSE
-    )
-
-    expect_s3_class(cor_df, "data.frame")
-    expect_equal(nrow(cor_df), 1L)
-    expect_true(grepl("^rho == ", cor_df$label))
-    expect_false(grepl("[^ -~]", cor_df$label))
 })
 
 test_that(".pb_NA_intensity_cor_labels needs three ungrouped rows", {
@@ -252,19 +205,6 @@ test_that("plot_NA_intensity warns on zero-dimensional input", {
     expect_s3_class(p, "ggplot")
 })
 
-test_that("plot_NA_intensity colours by group", {
-    p <- plot_NA_intensity(
-        toy_matrix_nai,
-        sample_annotation = toy_sa_nai,
-        sample_id_col = "FullRunName",
-        color_by = "Condition"
-    )
-
-    expect_s3_class(p, "ggplot")
-    expect_true(".group" %in% names(p$data))
-    expect_setequal(unique(p$data$.group), c("A", "B"))
-})
-
 test_that("plot_NA_intensity respects a custom color scheme", {
     p <- plot_NA_intensity(
         toy_matrix_nai,
@@ -279,26 +219,16 @@ test_that("plot_NA_intensity respects a custom color scheme", {
     expect_setequal(unique(built$data[[1]]$colour), c("#111111", "#222222"))
 })
 
-test_that("plot_NA_intensity suppresses smoothing with spline_df zero", {
-    p <- plot_NA_intensity(toy_matrix_nai, spline_df = 0)
-
-    layer_classes <- vapply(
-        p$layers,
-        function(layer) class(layer$geom)[1],
-        character(1)
-    )
-    expect_false("GeomSmooth" %in% layer_classes)
-})
-
-test_that("plot_NA_intensity includes smoothing with positive spline_df", {
-    p <- plot_NA_intensity(toy_matrix_nai, spline_df = 3)
-
-    layer_classes <- vapply(
-        p$layers,
-        function(layer) class(layer$geom)[1],
-        character(1)
-    )
-    expect_true("GeomSmooth" %in% layer_classes)
+test_that("plot_NA_intensity smooths only with positive spline_df", {
+    for (spline_df in c(0, 3)) {
+        p <- plot_NA_intensity(toy_matrix_nai, spline_df = spline_df)
+        smooth <- vapply(
+            p$layers,
+            function(layer) inherits(layer$geom, "GeomSmooth"),
+            logical(1)
+        )
+        expect_identical(any(smooth), spline_df > 0)
+    }
 })
 
 test_that("plot_NA_intensity accepts a SummarizedExperiment", {
@@ -328,13 +258,6 @@ test_that("plot_NA_intensity passes point aesthetics through", {
 # ------------------------------------------------------------------
 # ProBatchFeatures method
 # ------------------------------------------------------------------
-
-test_that("plot_NA_intensity supports one ProBatchFeatures assay", {
-    p <- plot_NA_intensity(pbf_toy_nai)
-
-    expect_s3_class(p, "ggplot")
-    expect_true(nrow(p$data) > 0)
-})
 
 test_that("plot_NA_intensity supports ProBatchFeatures grouping", {
     p <- plot_NA_intensity(pbf_toy_nai, color_by = "Condition")

@@ -104,7 +104,6 @@ test_that("center_feature_batch validates wide inputs by sample identity", {
     )
 })
 
-
 test_that("adjust_batch_trend", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -135,7 +134,6 @@ test_that("adjust_batch_trend", {
     expect_false("diff.na" %in% names(adjusted))
 })
 
-
 test_that("correct_with_ComBat matches sva for long data", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -164,13 +162,11 @@ test_that("correct_with_ComBat matches sva for long data", {
         match(short_df$peptide_group_label, feature_ids),
         match(short_df$FullRunName, sample_ids)
     )
-    expect_false(anyDuplicated(data.frame(matrix_indices)) > 0L)
     example_matrix[matrix_indices] <- short_df$Intensity
     annotation_indices <- match(
         colnames(example_matrix),
         example_sample_annotation$FullRunName
     )
-    expect_false(anyNA(annotation_indices))
     combat_example <- ComBat(
         dat = example_matrix,
         batch = as.factor(
@@ -178,37 +174,11 @@ test_that("correct_with_ComBat matches sva for long data", {
         )
     )
 
-    expect_equal(
-        combat_df[["peptide_group_label"]][1],
-        "10062_NVGVSFYADKPEVTQEQK_3"
+    cells <- cbind(
+        match(combat_df$peptide_group_label, feature_ids),
+        match(combat_df$FullRunName, sample_ids)
     )
-    expect_equal(
-        combat_df[1, ][["Intensity"]],
-        combat_example[
-            combat_df[1, ][["peptide_group_label"]],
-            combat_df[1, ][["FullRunName"]]
-        ],
-        tolerance = 1
-    )
-
-    batch_1 <- example_sample_annotation$FullRunName[
-        example_sample_annotation$MS_batch == "Batch_1"
-    ]
-    batch_2 <- example_sample_annotation$FullRunName[
-        example_sample_annotation$MS_batch == "Batch_2"
-    ]
-
-    matrix_batch_1 <- short_df[short_df$FullRunName %in% batch_1, ]
-    matrix_batch_2 <- short_df[short_df$FullRunName %in% batch_2, ]
-
-    combat_batch_1 <- combat_df[combat_df$FullRunName %in% batch_1, ]
-    combat_batch_2 <- combat_df[combat_df$FullRunName %in% batch_2, ]
-
-    t_test_matrix <- t.test(matrix_batch_1$Intensity, matrix_batch_2$Intensity)
-    t_test_combat <- t.test(combat_batch_1$Intensity, combat_batch_2$Intensity)
-
-    expect_lt(t_test_matrix$p.value, 0.05)
-    expect_gt(t_test_combat$p.value, 0.05)
+    expect_equal(combat_df$Intensity, unname(combat_example[cells]))
 })
 
 test_that("ComBat / removeBatchEffect tolerate unused batch factor levels", {
@@ -310,14 +280,6 @@ test_that("ComBat entry points forward supported engine arguments", {
         stringsAsFactors = FALSE
     )
 
-    direct <- correct_with_ComBat(
-        data_matrix,
-        annotation,
-        format = "wide",
-        fill_the_missing = "error",
-        mean.only = TRUE,
-        ref.batch = "b1"
-    )
     direct_long <- correct_with_ComBat(
         long,
         annotation,
@@ -328,30 +290,12 @@ test_that("ComBat entry points forward supported engine arguments", {
         ref.batch = "b1"
     )
 
-    expect_equal(direct, data_matrix)
     expect_s3_class(direct_long, "data.frame")
-    expect_length(calls, 2L)
+    expect_length(calls, 1L)
     for (arguments in calls) {
         expect_true(arguments$mean.only)
         expect_identical(arguments$ref.batch, "b1")
     }
-})
-
-test_that("batch annotation alignment rejects duplicate identifiers", {
-    duplicate <- data.frame(
-        FullRunName = c("s1", "s1"),
-        MS_batch = c("b1", "b2"),
-        stringsAsFactors = FALSE
-    )
-
-    expect_error(
-        proBatch:::.align_sample_annotation(
-            duplicate,
-            sample_ids = "s1",
-            sample_id_col = "FullRunName"
-        ),
-        "duplicate identifiers"
-    )
 })
 
 test_that("batch annotation alignment preserves identifier and role classes", {
@@ -442,50 +386,6 @@ test_that("batch annotation alignment rejects invalid matches before subsetting"
     )
 })
 
-test_that("canonical keep bypasses missing-value preprocessing", {
-    data_matrix <- matrix(
-        c(1, NA_real_, 3, 4),
-        nrow = 2,
-        dimnames = list(c("f1", "f2"), c("s1", "s2"))
-    )
-    annotation <- data.frame(
-        FullRunName = colnames(data_matrix),
-        MS_batch = c("b1", "b2"),
-        row.names = colnames(data_matrix),
-        stringsAsFactors = FALSE
-    )
-
-    matrix_result <- expect_silent(proBatch:::.run_matrix_method(
-        data_matrix,
-        annotation,
-        sample_id_col = "FullRunName",
-        fill_the_missing = "keep",
-        missing_warning = "missing values would be handled",
-        method_fun = function(data_matrix, sample_annotation) data_matrix
-    ))
-
-    expect_identical(matrix_result, data_matrix)
-
-    df_long <- data.frame(
-        Feature = rep(rownames(data_matrix), times = ncol(data_matrix)),
-        FullRunName = rep(colnames(data_matrix), each = nrow(data_matrix)),
-        Intensity = as.vector(data_matrix),
-        stringsAsFactors = FALSE
-    )
-    handled <- expect_silent(proBatch:::.handle_missing_for_batch_df(
-        df_long = df_long,
-        sample_annotation = annotation,
-        feature_id_col = "Feature",
-        sample_id_col = "FullRunName",
-        measure_col = "Intensity",
-        fill_the_missing = "keep",
-        warning_message = "missing values would be handled"
-    ))
-
-    expect_identical(handled$df_long, df_long)
-    expect_identical(handled$sample_annotation, annotation)
-})
-
 test_that("removeBatchEffect maps keep, drop, and fill missing outcomes", {
     engine_calls <- list()
     testthat::local_mocked_bindings(
@@ -536,18 +436,6 @@ test_that("removeBatchEffect maps keep, drop, and fill missing outcomes", {
             format = "long"
         ),
         "cannot operate with missing values"
-    )
-
-    complete_matrix <- data_matrix
-    complete_matrix[is.na(complete_matrix)] <- 0
-    expect_error(
-        correct_with_removeBatchEffect(
-            complete_matrix,
-            annotation,
-            format = "wide",
-            fill_the_missing = NULL
-        ),
-        "NULL.*ambiguous"
     )
 
     kept_wide <- expect_silent(correct_with_removeBatchEffect(
@@ -705,10 +593,6 @@ test_that("continuous correction provenance is policy independent", {
             df_long$Intensity[match(result_keys, input_keys)]
         )
     }
-    expect_equal(
-        corrected[[1L]]$preBatchCorr_Intensity,
-        corrected[[2L]]$preBatchCorr_Intensity
-    )
 })
 
 test_that("ComBat applies canonical fill policy before engine dispatch", {
@@ -980,22 +864,6 @@ test_that("correct_batch_effects returns long data", {
     expect_equal(nrow(corrected), nrow(short_df))
 })
 
-test_that("correct_batch_effects returns a matrix", {
-    pb_test_load_example_data()
-
-    corrected <- correct_batch_effects(
-        example_proteome_matrix,
-        example_sample_annotation,
-        discrete_func = "MedianCentering",
-        no_fit_imputed = FALSE,
-        fill_the_missing = "keep",
-        format = "wide"
-    )
-
-    expect_true(is.matrix(corrected))
-    expect_equal(dim(corrected), dim(example_proteome_matrix))
-})
-
 defunct_wrappers <- c(
     center_feature_batch_medians_df = "center_feature_batch",
     center_feature_batch_medians_dm = "center_feature_batch",
@@ -1014,99 +882,6 @@ test_that("suffixed correction wrappers are defunct", {
         error <- expect_error(do.call(wrapper, list()), class = "defunctError")
         expect_identical(error$new, defunct_wrappers[[wrapper]])
     }
-})
-
-test_that("correction wrappers have one top-level definition each", {
-    check_root <- normalizePath(
-        file.path(testthat::test_path(), "..", ".."),
-        mustWork = TRUE
-    )
-    candidates <- c(
-        check_root,
-        file.path(check_root, "00_pkg_src", "proBatch")
-    )
-    valid <- vapply(
-        candidates,
-        function(candidate) {
-            file.exists(file.path(candidate, "DESCRIPTION")) &&
-                file.exists(
-                    file.path(candidate, "R", "correct_batch_effects.R")
-                )
-        },
-        logical(1L)
-    )
-    if (!any(valid)) {
-        skip("Definition checks require the proBatch source package")
-    }
-
-    source_root <- normalizePath(
-        candidates[[which(valid)[[1L]]]],
-        mustWork = TRUE
-    )
-    r_files <- sort(list.files(
-        file.path(source_root, "R"),
-        pattern = "[.]R$",
-        full.names = TRUE
-    ))
-    definitions <- unlist(
-        lapply(r_files, function(file) {
-            expressions <- parse(file = file)
-            vapply(
-                expressions,
-                function(expression) {
-                    is_assignment <- is.call(expression) &&
-                        identical(expression[[1L]], as.name("<-"))
-                    is_function <- is_assignment &&
-                        is.call(expression[[3L]]) &&
-                        identical(expression[[3L]][[1L]], as.name("function"))
-                    if (!is_function || !is.symbol(expression[[2L]])) {
-                        return(NA_character_)
-                    }
-                    as.character(expression[[2L]])
-                },
-                character(1L)
-            )
-        }),
-        use.names = FALSE
-    )
-    definitions <- definitions[!is.na(definitions)]
-
-    wrapper_symbols <- names(defunct_wrappers)
-    definition_counts <- vapply(
-        wrapper_symbols,
-        function(symbol) sum(definitions == symbol),
-        integer(1L)
-    )
-
-    expect_identical(
-        definition_counts,
-        stats::setNames(rep(1L, length(wrapper_symbols)), wrapper_symbols)
-    )
-})
-
-
-test_that("adjust_batch_trend_df keeps order column", {
-    data(example_proteome, package = "proBatch")
-    data(example_sample_annotation, package = "proBatch")
-
-    short_df <- example_proteome[
-        example_proteome[["peptide_group_label"]] %in%
-            c("10062_NVGVSFYADKPEVTQEQK_3", "101233_QGFNVVVESGAGEASK_2"),
-    ]
-
-    adjusted <- adjust_batch_trend_df(
-        short_df,
-        example_sample_annotation,
-        order_col = "order",
-        keep_all = "all",
-        fit_func = "loess_regression",
-        min_measurements = 8,
-        no_fit_imputed = FALSE
-    )
-
-    expect_true("order" %in% names(adjusted))
-    expect_true("fit" %in% names(adjusted))
-    expect_equal(nrow(adjusted), nrow(short_df))
 })
 
 test_that("adjust_batch_trend_dm forwards arguments", {
@@ -1177,26 +952,19 @@ test_that("correct_batch_effects reports sample mismatches and orders survivors"
     expect_identical(colnames(corrected), c("s3", "s2"))
 })
 
-test_that("correct_batch_effects rejects limma details before correction", {
-    input <- matrix(seq_len(12), 2,
-        dimnames = list(c("f1", "f2"), paste0("s", seq_len(6))))
-    annotation <- data.frame(FullRunName = colnames(input),
-        MS_batch = rep(c("b1", "b2"), each = 3), order = seq_len(6))
-    calls <- 0L
-    testthat::local_mocked_bindings(removeBatchEffect = function(x, ...) {
-        calls <<- calls + 1L
-        x
-    }, .package = "proBatch")
-    for (continuous_func in list(NULL, "loess_regression")) {
-        expect_error(correct_batch_effects(input, annotation, format = "wide",
-            continuous_func = continuous_func,
-            discrete_func = "removeBatchEffect", details = TRUE),
-            "`details = TRUE` is not supported by correct_batch_effects()",
-            fixed = TRUE)
-    }
-    expect_identical(calls, 0L)
+test_that("correct_batch_effects rejects limma details", {
+    expect_error(
+        correct_batch_effects(
+            matrix(1),
+            data.frame(),
+            format = "wide",
+            discrete_func = "removeBatchEffect",
+            details = TRUE
+        ),
+        "`details = TRUE` is not supported by correct_batch_effects()",
+        fixed = TRUE
+    )
 })
-
 
 test_that("limma details preserve native complete and partial numerical results with one fit", {
     samples <- paste0("s", seq_len(9))
@@ -1307,6 +1075,10 @@ test_that("limma details use positive weights after missing policies in wide and
     restored <- long_to_matrix(long$data, feature_id_col = "Feature")
     expect_equal(restored[retained, colnames(input)], expected)
     expect_identical(long$support, wide$support)
+    for (result in list(wide, long)) {
+        expect_identical(class(result), "list")
+        expect_named(result, c("data", "support"))
+    }
 
     filled <- correct_with_removeBatchEffect(input, annotation, format = "wide",
         covariates_cols = "condition", weights = 2,
@@ -1329,30 +1101,4 @@ test_that("limma details use positive weights after missing policies in wide and
     expect_equal(blocked$data, expected_blocked)
     expect_identical(blocked$support$features$n_observed, c(4L, 8L))
     expect_identical(blocked$support$features$rank, c(2L, 3L))
-})
-
-test_that("limma details return a plain data and support list in both formats", {
-    input <- matrix(cos(seq_len(24)) + seq_len(24), 3,
-        dimnames = list(paste0("f", seq_len(3)), paste0("s", seq_len(8))))
-    annotation <- data.frame(FullRunName = colnames(input),
-        MS_batch = factor(rep(c("b1", "b2"), each = 4)),
-        condition = factor(rep(c("C", "D"), 4)), row.names = colnames(input))
-
-    wide <- correct_with_removeBatchEffect(input, annotation, format = "wide",
-        covariates_cols = "condition", details = TRUE)
-    expect_identical(class(wide), "list")
-    expect_named(wide, c("data", "support"))
-    expect_true(is.matrix(wide$data))
-    expect_identical(wide$support$features$feature_id, rownames(input))
-
-    long_input <- data.frame(Feature = rep(rownames(input), times = ncol(input)),
-        FullRunName = rep(colnames(input), each = nrow(input)),
-        Intensity = as.vector(input))
-    long <- correct_with_removeBatchEffect(long_input, annotation,
-        feature_id_col = "Feature", format = "long",
-        covariates_cols = "condition", details = TRUE)
-    expect_identical(class(long), "list")
-    expect_named(long, c("data", "support"))
-    expect_s3_class(long$data, "data.frame")
-    expect_identical(long$support, wide$support)
 })

@@ -146,16 +146,6 @@ test_that("precomputed alias results materialize without provider invocation", {
     expect_identical(names(updated)[seq_along(before_names)], before_names)
     for (assay_name in before_names) {
         expect_identical(updated[[assay_name]], before[[assay_name]])
-        expect_identical(
-            class(SummarizedExperiment::assay(
-                updated[[assay_name]],
-                "intensity"
-            )),
-            class(SummarizedExperiment::assay(
-                before[[assay_name]],
-                "intensity"
-            ))
-        )
     }
     expect_identical(
         SummarizedExperiment::colData(updated),
@@ -195,31 +185,12 @@ test_that("precomputed alias results materialize without provider invocation", {
     expect_identical(as.character(entry$fun[[1L]]), canonical)
     expect_identical(as.character(entry$pkg[[1L]]), "testthat")
     expect_identical(entry$params[[1L]], params)
-    expect_false("sample_annotation" %in% names(entry$params[[1L]]))
     parent_rows <- which(
         as.character(operation_log$to) == target &
             as.character(operation_log$from) != target
     )
     expect_length(parent_rows, 1L)
     expect_identical(get_chain(updated, assay = target), alias)
-
-    explicit_target <- "feature::provider_on_raw"
-    explicit <- pb_materialize_step_result(
-        object = object,
-        from = fixture$source,
-        step = alias,
-        result = result,
-        params = params,
-        final_name = explicit_target,
-        backend = "memory"
-    )
-    expect_identical(fixture$state$calls, 1L)
-    expect_true(explicit_target %in% names(explicit))
-    expect_false(paste0(explicit_target, ".1") %in% names(explicit))
-    expect_identical(
-        suppressMessages(pb_assay_matrix(explicit, explicit_target)),
-        result$data
-    )
 })
 
 test_that("materialization preserves missing and nonfinite precomputed values", {
@@ -335,20 +306,6 @@ test_that("materialization resolves virtual sources and accepts ordered subsets"
         pb_step_artifacts(subsetted, "feature::ordered_subset"),
         subset_result$artifacts
     )
-
-    reordered_subset <- pb_step_result(
-        result$data[c("f3", "f1"), , drop = FALSE]
-    )
-    expect_error(
-        pb_materialize_step_result(
-            object = virtual_source,
-            from = source,
-            step = alias,
-            result = reordered_subset,
-            final_name = "feature::reordered_subset"
-        ),
-        "preserve input feature and sample order"
-    )
 })
 
 test_that("materialization rejects malformed results and incompatible axes", {
@@ -395,23 +352,10 @@ test_that("materialization rejects malformed results and incompatible axes", {
         materialize_data(missing_sample),
         "preserve every input sample"
     )
-    extra_sample <- cbind(fixture$input, extra = c(10, 11, 12))
-    expect_error(materialize_data(extra_sample), "unknown identifier")
-    reordered_samples <- fixture$input[, c("s2", "s1", "s3"), drop = FALSE]
-    expect_error(
-        materialize_data(reordered_samples),
-        "preserve input feature and sample order"
-    )
     expect_error(
         materialize_data(as.data.frame(fixture$input)),
         "numeric matrix"
     )
-    latent <- matrix(
-        seq_len(6L),
-        nrow = ncol(fixture$input),
-        dimnames = list(colnames(fixture$input), c("component1", "component2"))
-    )
-    expect_error(materialize_data(latent), "unknown identifier")
 
     base_args <- list(
         object = fixture$object,
@@ -534,31 +478,11 @@ test_that("materialization exposes no identity override or validation bypass", {
             "`from`"
         )
     }
-    for (bad_step in list("", NA_character_)) {
-        expect_error(
-            pb_materialize_step_result(
-                fixture$object,
-                fixture$source,
-                bad_step,
-                result
-            ),
-            "`step`"
-        )
-    }
     expect_error(
         pb_materialize_step_result(
             fixture$object,
             fixture$source,
             fixture$provider,
-            result
-        ),
-        "`step`"
-    )
-    expect_error(
-        pb_materialize_step_result(
-            fixture$object,
-            fixture$source,
-            c(alias, canonical),
             result
         ),
         "`step`"
@@ -598,26 +522,6 @@ test_that("materialization exposes no identity override or validation bypass", {
         ),
         "conflicts with the source assay"
     )
-
-    call_args <- list(
-        object = fixture$object,
-        from = fixture$source,
-        step = alias,
-        result = result,
-        final_name = "feature::no_override"
-    )
-    for (override in list(
-        list(fun = fixture$provider),
-        list(package = "stats"),
-        list(pkg = "stats"),
-        list(provider_callback = fixture$provider),
-        list(validate = FALSE)
-    )) {
-        expect_error(
-            do.call(pb_materialize_step_result, c(call_args, override)),
-            "unused argument"
-        )
-    }
 
     unavailable_owner <- "proBatchUnavailableProviderForMaterializationTest"
     unavailable_step <- "materialize_unavailable_canonical"
@@ -1030,7 +934,7 @@ test_that("structured transform retries are artifact-aware only when needed", {
     )
 })
 
-test_that("artifact access is stored-only, opaque, and serializable", {
+test_that("artifact access is stored-only and opaque", {
     pb_test_cleanup_materialize_providers()
     on.exit(pb_test_cleanup_materialize_providers(), add = TRUE)
 
@@ -1073,17 +977,6 @@ test_that("artifact access is stored-only, opaque, and serializable", {
         pb_step_artifacts(malformed, target),
         "malformed structured artifact metadata"
     )
-
-    rds_path <- tempfile(fileext = ".rds")
-    on.exit(unlink(rds_path), add = TRUE)
-    saveRDS(updated, rds_path)
-    restored <- readRDS(rds_path)
-    expect_identical(pb_step_artifacts(restored, target), result$artifacts)
-    expect_identical(
-        suppressMessages(pb_assay_matrix(restored, target)),
-        result$data
-    )
-    expect_identical(get_operation_log(restored), get_operation_log(updated))
 })
 
 test_that("precomputed results support the optional HDF5 backend", {

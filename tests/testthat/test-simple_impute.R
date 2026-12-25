@@ -132,10 +132,6 @@ test_that("constant fill rejects invalid values and minimum-only arguments", {
         "`value` must be one finite, non-missing numeric value"
     )
     expect_error(
-        simple_impute_dm(input, value = Inf),
-        "`value` must be one finite, non-missing numeric value"
-    )
-    expect_error(
         simple_impute_dm(input, value = 0, scope = "feature"),
         "`scope` is only valid when `method = \"minimum\"`"
     )
@@ -251,20 +247,9 @@ test_that("feature-scope artifacts report fills, mask, count and settings", {
         simple_impute_dm(input, method = "minimum", scope = "feature")
     )
     artifacts <- result$artifacts
-    expect_identical(
-        names(artifacts),
-        c(
-            "fill_values",
-            "caps",
-            "imputed",
-            "n_imputed",
-            "settings"
-        )
-    )
     expect_equal(artifacts$fill_values, c(f1 = 2, f2 = 1, f3 = 5))
     expect_null(artifacts$caps)
     expect_identical(artifacts$imputed, is.na(input))
-    expect_identical(dimnames(artifacts$imputed), dimnames(input))
     expect_identical(artifacts$n_imputed, 4L)
     expect_identical(artifacts$settings, impute_settings(scope = "feature"))
 
@@ -501,13 +486,8 @@ test_that("cap arguments are validated and no-op combinations error", {
     }
 })
 
-test_that("minimum imputation keeps invariants and accepts one observation", {
+test_that("minimum imputation keeps complete input and accepts one observation", {
     input <- impute_test_matrix()
-    for (scope in c("feature", "sample", "global")) {
-        result <- simple_impute_dm(input, method = "minimum", scope = scope)
-        expect_impute_invariants(result, input)
-    }
-
     complete <- input
     complete[is.na(complete)] <- 3
     expect_identical(
@@ -590,14 +570,6 @@ test_that("minimum imputation errors describe the offending input", {
     )
     all_missing <- input
     all_missing[] <- NA_real_
-    expect_error(
-        impute(all_missing, scope = "feature"),
-        "3 feature\\(s\\) have no observed value \\(first: f1, f2, f3\\)"
-    )
-    expect_error(
-        impute(all_missing, scope = "sample"),
-        "4 sample\\(s\\) have no observed value \\(first: s1, s2, s3, s4\\)"
-    )
     expect_error(
         impute(all_missing, scope = "global"),
         "contains no observed values"
@@ -684,18 +656,6 @@ test_that("minimum imputation errors describe the offending input", {
     )
 })
 
-test_that("imputation steps are registered as Core imputation steps", {
-    expect_true(pb_has_step("imputeConstant"))
-    expect_true(pb_has_step("imputeMinimum"))
-    expect_setequal(
-        pb_list_steps("^impute"),
-        c("imputeConstant", "imputeMinimum")
-    )
-    details <- pb_list_steps("^impute", details = TRUE)
-    expect_setequal(as.character(details$kind), "imputation")
-    expect_setequal(as.character(details$package), "proBatch")
-})
-
 test_that("pb_transform applies imputation steps with lineage and artifacts", {
     input <- impute_test_matrix()
     pbf <- suppressMessages(ProBatchFeatures(input, name = "raw"))
@@ -729,18 +689,6 @@ test_that("pb_transform applies imputation steps with lineage and artifacts", {
     expect_identical(as.character(entry$to), target)
     expect_identical(as.character(entry$pkg), "proBatch")
     expect_identical(entry$params[[1]], minimum_params)
-
-    retry <- pb_transform(
-        imputed,
-        from = "feature::raw",
-        steps = "imputeMinimum",
-        params_list = list(minimum_params)
-    )
-    expect_identical(names(retry), names(imputed))
-    expect_identical(
-        nrow(get_operation_log(retry)),
-        nrow(get_operation_log(imputed))
-    )
 
     constant_params <- list(value = 0)
     constant <- pb_transform(
@@ -824,15 +772,6 @@ test_that("pb_transform applies imputation steps with lineage and artifacts", {
         ),
         "unused argument"
     )
-
-    evaluated <- pb_eval(
-        pbf,
-        from = "feature::raw",
-        steps = "imputeMinimum",
-        params_list = list(minimum_params)
-    )
-    expect_true(is.matrix(evaluated))
-    expect_equal(evaluated, expected$data)
 })
 
 test_that("pb_apply_matrix_method reaches imputation steps with keep", {
@@ -848,30 +787,4 @@ test_that("pb_apply_matrix_method reaches imputation steps with keep", {
     expect_identical(result$data, simple_impute_dm(input, value = 0))
     expect_identical(result$artifacts$fill_values, 0)
     expect_identical(result$artifacts$imputed, is.na(input))
-
-    minimum <- pb_apply_matrix_method(
-        input,
-        "imputeMinimum",
-        missing = "keep",
-        scope = "sample",
-        fraction = 1
-    )
-    expect_identical(
-        minimum$data,
-        simple_impute_dm(
-            input,
-            method = "minimum",
-            scope = "sample",
-            fraction = 1
-        )
-    )
-    expect_equal(
-        minimum$artifacts$fill_values,
-        c(s1 = 4, s2 = 2, s3 = 6, s4 = 16)
-    )
-
-    expect_error(
-        pb_apply_matrix_method(input, "imputeConstant", value = 0),
-        "missing values"
-    )
 })

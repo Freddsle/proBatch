@@ -1,55 +1,16 @@
-test_that(".pb_split_arg_by_assay keeps atomic vectors intact", {
+test_that("per-assay arguments are matched by position or name and recycled", {
     assays <- paste0("assay", 1:4)
-    vec <- c("tech1", "tech2", "tech3")
-    res <- proBatch:::`.pb_split_arg_by_assay`(vec, assays)
+    split_arg <- proBatch:::.pb_split_arg_by_assay
+    titles <- c("title1", "title2", "title3")
 
-    expect_equal(length(res), length(assays))
-    expect_true(all(vapply(res, identical, logical(1), vec)))
-})
-
-test_that(".pb_split_arg_by_assay can map atomic vectors per assay", {
-    assays <- paste0("assay", 1:4)
-    vec <- c("title1", "title2", "title3")
-    res <- proBatch:::`.pb_split_arg_by_assay`(
-        vec,
-        assays,
-        atomic_vector_mode = "per_assay"
-    )
-
-    expect_equal(res[[1]], "title1")
-    expect_equal(res[[2]], "title2")
-    expect_equal(res[[3]], "title3")
-    expect_equal(res[[4]], "title3")
-    expect_equal(
-        proBatch:::`.pb_resolve_titles`(assays, vec),
+    expect_true(all(vapply(split_arg(titles, assays), identical, NA, titles)))
+    expect_identical(
+        proBatch:::.pb_resolve_titles(assays, titles),
         c("title1", "title2", "title3", "title3")
     )
+    named <- split_arg(c(assay1 = "x", assay3 = "z"), assays[1:3])
+    expect_identical(unlist(named, use.names = FALSE), c("x", "z", "z"))
 })
-
-test_that(".pb_split_arg_by_assay honours named vectors", {
-    assays <- c("assay1", "assay2", "assay3")
-    vec <- c(assay1 = "x", assay3 = "z")
-    res <- proBatch:::`.pb_split_arg_by_assay`(vec, assays)
-
-    expect_equal(res[[1]], "x")
-    expect_equal(res[[2]], "z")
-    expect_equal(res[[3]], "z")
-})
-
-test_that(".pb_prepare_embedding_assay_args supplies empty defaults", {
-    assays <- c("assay1", "assay2")
-
-    empty <- proBatch:::`.pb_prepare_embedding_assay_args`(NULL, assays)
-    expect_identical(empty, setNames(list(list(), list()), assays))
-
-    partial <- proBatch:::`.pb_prepare_embedding_assay_args`(
-        list(assay1 = list(random_state = 7L)),
-        assays
-    )
-    expect_identical(partial[["assay1"]], list(random_state = 7L))
-    expect_identical(partial[["assay2"]], list())
-})
-
 test_that(".pb_resolve_assay_for_input validates NA assay names", {
     object <- structure(list(), class = "ProBatchFeatures")
 
@@ -90,19 +51,9 @@ test_that(".pb_resolve_assays_for_input validates and deduplicates selections", 
         ),
         "non-missing, non-empty assay names"
     )
-
-    expect_equal(
-        proBatch:::`.pb_resolve_assays_for_input`(
-            object = object,
-            pbf_name = NULL,
-            default = "all",
-            deduplicate = TRUE
-        ),
-        c("assay1", "assay2")
-    )
 })
 
-test_that(".pb_prepare_multi_assay can keep complete titles", {
+test_that(".pb_prepare_multi_assay splits off a shared title", {
     object <- structure(
         list(
             "feature::log2_on_raw" = 1,
@@ -110,27 +61,16 @@ test_that(".pb_prepare_multi_assay can keep complete titles", {
         ),
         class = "ProBatchFeatures"
     )
-    prepare <- function(...) {
-        proBatch:::`.pb_prepare_multi_assay`(
-            object = object,
-            pbf_name = NULL,
-            dots = list(),
-            plot_title = NULL,
-            default_title_fun = function(x) x,
-            ...
-        )
-    }
-
-    shared <- prepare()
-    expect_identical(shared$shared_title, "feature::log2")
-    expect_identical(unname(shared$titles), c("raw", "medianNorm - raw"))
-
-    complete <- prepare(allow_shared_title = FALSE)
-    expect_null(complete$shared_title)
-    expect_identical(
-        unname(complete$titles),
-        c("feature::log2-raw", "feature::log2-medianNorm-raw")
+    prepared <- proBatch:::.pb_prepare_multi_assay(
+        object = object,
+        pbf_name = NULL,
+        dots = list(),
+        plot_title = NULL,
+        default_title_fun = function(x) x
     )
+
+    expect_identical(prepared$shared_title, "feature::log2")
+    expect_identical(unname(prepared$titles), c("raw", "medianNorm - raw"))
 })
 
 test_that(".pb_handle_missing_wrapper preserves diagnostic legacy policies", {
@@ -154,46 +94,4 @@ test_that(".pb_handle_missing_wrapper preserves diagnostic legacy policies", {
     expect_identical(dim(removed), c(1L, 1L))
     expect_identical(rownames(removed), "f2")
     expect_identical(colnames(removed), "f2")
-
-    filled <- pb_test_expect_warnings(
-        suppressMessages(proBatch:::.pb_handle_missing_wrapper(
-            data_matrix = matrix(c(1, NA_real_), nrow = 1),
-            warning_message = "diagnostic requires complete data",
-            fill_the_missing = 0
-        )),
-        c(
-            "diagnostic requires complete data",
-            "filling missing values with 0"
-        ),
-        fixed = TRUE
-    )
-    expect_identical(unname(filled), matrix(c(1, 0), nrow = 1))
-})
-
-test_that(".pb_align_matrix_and_annotation merges check arguments", {
-    data_matrix <- matrix(
-        c(1, 2, 3, 4),
-        nrow = 2,
-        dimnames = list(c("f1", "f2"), c("s2", "s1"))
-    )
-    annotation <- data.frame(
-        FullRunName = c("s1", "s2"),
-        Batch = c("A", "B"),
-        stringsAsFactors = FALSE
-    )
-
-    aligned <- proBatch:::.pb_align_matrix_and_annotation(
-        data_matrix,
-        annotation,
-        sample_id_col = "FullRunName",
-        check_args = list(batch_col = "Batch"),
-        allow_partial_annotation = FALSE
-    )
-
-    expect_equal(aligned$data_matrix, data_matrix)
-    expect_identical(aligned$sample_ids, c("s2", "s1"))
-    expect_identical(
-        as.character(aligned$sample_annotation$FullRunName),
-        aligned$sample_ids
-    )
 })

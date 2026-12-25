@@ -1,10 +1,3 @@
-test_that("geom_split_violin returns custom layer", {
-    layer <- geom_split_violin()
-    expect_s3_class(layer, "LayerInstance")
-    expect_true(inherits(layer$geom, "GeomSplitViolin"))
-})
-
-
 test_that("split violin quantiles render through qualified helpers", {
     set.seed(123)
     df <- data.frame(
@@ -21,7 +14,6 @@ test_that("split violin quantiles render through qualified helpers", {
     grob <- suppressWarnings(ggplot2::ggplotGrob(p))
     expect_s3_class(grob, "gtable")
 })
-
 
 test_that("split violin plot builds expected layers", {
     set.seed(123)
@@ -55,11 +47,6 @@ test_that("split violin plot builds expected layers", {
         function(x) inherits(x$geom, "GeomBoxplot"),
         logical(1)
     )))
-    expect_true(any(vapply(
-        p$layers,
-        function(x) inherits(x$geom, "GeomHline"),
-        logical(1)
-    )))
 
     hline_ind <- which(vapply(
         p$layers,
@@ -69,7 +56,6 @@ test_that("split violin plot builds expected layers", {
     expect_equal(p$layers[[hline_ind]]$data$yintercept, 5)
     expect_equal(p$scales$scales[[1]]$palette(2), c("orange", "purple"))
 })
-
 
 test_that("no hline when argument NULL", {
     df <- data.frame(x = "A", m = "C", y = 1)

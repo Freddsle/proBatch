@@ -27,11 +27,15 @@ test_that("find_duplicated_columns assigns default names when absent", {
     expect_identical(duplicates, list(c("V1", "V2")))
 })
 
-test_that("find_duplicated_columns.ProBatchFeatures inspects sample metadata by default", {
+# Example data with a duplicated column in the sample and feature annotations
+make_metadata_pbf <- function() {
     pb_test_load_example_data()
-
+    data(
+        example_peptide_annotation,
+        package = "proBatch",
+        envir = environment()
+    )
     example_sample_annotation$Diet_copy <- example_sample_annotation$Diet
-
     pbf <- ProBatchFeatures(
         data_matrix = example_proteome_matrix,
         sample_annotation = example_sample_annotation,
@@ -39,46 +43,32 @@ test_that("find_duplicated_columns.ProBatchFeatures inspects sample metadata by 
         name = "raw"
     )
 
-    dup_pairs <- find_duplicated_columns(pbf)
-    pair_strings <- vapply(
-        dup_pairs,
-        function(x) paste(sort(x), collapse = ","),
-        character(1)
-    )
-    expect_true("Diet,Diet_copy" %in% pair_strings)
-})
+    peptides <- example_peptide_annotation[
+        match(
+            rownames(example_proteome_matrix),
+            example_peptide_annotation$peptide_group_label
+        ),
+    ]
+    peptides$Protein_copy <- peptides$ProteinName
+    SummarizedExperiment::rowData(pbf[["feature::raw"]]) <-
+        S4Vectors::DataFrame(data.frame(
+            peptides,
+            row.names = "peptide_group_label"
+        ))
+    pbf
+}
 
-test_that("find_duplicated_columns.ProBatchFeatures can inspect rowData and custom data frames", {
-    pb_test_load_example_data()
-    data(example_peptide_annotation, package = "proBatch")
-
-    example_sample_annotation$Diet_copy <- example_sample_annotation$Diet
-
-    pbf <- ProBatchFeatures(
-        data_matrix = example_proteome_matrix,
-        sample_annotation = example_sample_annotation,
-        sample_id_col = "FullRunName",
-        name = "raw"
-    )
-
-    assay_name <- pb_current_assay(pbf)
-    peptide_anno <- example_peptide_annotation
-    peptide_anno$Protein_copy <- peptide_anno$ProteinName
-    idx <- match(
-        rownames(example_proteome_matrix),
-        peptide_anno$peptide_group_label
-    )
-    peptide_anno <- peptide_anno[idx, , drop = FALSE]
-    rownames(peptide_anno) <- peptide_anno$peptide_group_label
-    peptide_anno$peptide_group_label <- NULL
-    SummarizedExperiment::rowData(pbf[[assay_name]]) <- S4Vectors::DataFrame(
-        peptide_anno
+test_that("find_duplicated_columns.ProBatchFeatures inspects sample, feature, and custom data", {
+    pbf <- make_metadata_pbf()
+    expect_identical(
+        find_duplicated_columns(pbf),
+        list(c("Diet", "Diet_copy"))
     )
 
     row_pairs <- find_duplicated_columns(
         pbf,
         component = "rowData",
-        assay = assay_name
+        assay = "feature::raw"
     )
     row_strings <- vapply(
         row_pairs,
@@ -93,8 +83,6 @@ test_that("find_duplicated_columns.ProBatchFeatures can inspect rowData and cust
 })
 
 test_that("metadata diagnostics accept data.table inputs", {
-    skip_if_not_installed("data.table")
-
     dt <- data.table::data.table(
         a = c(1, NA, 3, NA),
         b = c(1, NA, 3, NA),
@@ -144,44 +132,18 @@ test_that("metadata_column_summary handles data frames", {
 })
 
 test_that("metadata_column_summary.ProBatchFeatures summarises object metadata", {
-    pb_test_load_example_data()
-    data(example_peptide_annotation, package = "proBatch")
-
-    example_sample_annotation$Diet_copy <- example_sample_annotation$Diet
-
-    pbf <- ProBatchFeatures(
-        data_matrix = example_proteome_matrix,
-        sample_annotation = example_sample_annotation,
-        sample_id_col = "FullRunName",
-        name = "raw"
-    )
-
+    pbf <- make_metadata_pbf()
     col_summary <- metadata_column_summary(pbf)
-    expect_true("Diet_copy" %in% col_summary$colname)
     diet_row <- col_summary[col_summary$colname == "Diet_copy", , drop = FALSE]
     expect_equal(
         diet_row$n_unique,
-        length(unique(example_sample_annotation$Diet))
-    )
-
-    assay_name <- pb_current_assay(pbf)
-    peptide_anno <- example_peptide_annotation
-    peptide_anno$Protein_copy <- peptide_anno$ProteinName
-    idx <- match(
-        rownames(example_proteome_matrix),
-        peptide_anno$peptide_group_label
-    )
-    peptide_anno <- peptide_anno[idx, , drop = FALSE]
-    rownames(peptide_anno) <- peptide_anno$peptide_group_label
-    peptide_anno$peptide_group_label <- NULL
-    SummarizedExperiment::rowData(pbf[[assay_name]]) <- S4Vectors::DataFrame(
-        peptide_anno
+        length(unique(colData(pbf)$Diet))
     )
 
     row_summary <- metadata_column_summary(
         pbf,
         component = "rowData",
-        assay = assay_name
+        assay = "feature::raw"
     )
     expect_true("Protein_copy" %in% row_summary$colname)
 
@@ -191,46 +153,15 @@ test_that("metadata_column_summary.ProBatchFeatures summarises object metadata",
 })
 
 test_that("ProBatchFeatures metadata methods share rowData assay resolution rules", {
-    pb_test_load_example_data()
-
-    pbf <- ProBatchFeatures(
-        data_matrix = example_proteome_matrix,
-        sample_annotation = example_sample_annotation,
-        sample_id_col = "FullRunName",
-        name = "raw"
-    )
-
-    expect_no_error(find_duplicated_columns(pbf, component = "rowData"))
-    expect_no_error(metadata_column_summary(pbf, component = "rowData"))
-    expect_no_error(filter_metadata_columns(pbf, component = "rowData"))
-
-    bad_inputs <- list(
-        function() {
-            find_duplicated_columns(
-                pbf,
-                component = "rowData",
-                assay = character(0)
-            )
-        },
-        function() {
-            metadata_column_summary(
-                pbf,
-                component = "rowData",
-                assay = character(0)
-            )
-        },
-        function() {
-            filter_metadata_columns(
-                pbf,
-                component = "rowData",
-                assay = character(0)
-            )
-        }
-    )
-
-    for (call in bad_inputs) {
+    pbf <- pb_test_make_pbf()
+    for (method in list(
+        find_duplicated_columns,
+        metadata_column_summary,
+        filter_metadata_columns
+    )) {
+        expect_no_error(method(pbf, component = "rowData"))
         expect_error(
-            call(),
+            method(pbf, component = "rowData", assay = character(0)),
             "Provide an assay name via `assay` or ensure the object stores assays."
         )
     }
@@ -275,18 +206,7 @@ test_that("filter_metadata_columns removes columns based on missingness threshol
 })
 
 test_that("filter_metadata_columns.ProBatchFeatures filters metadata and can update inplace", {
-    pb_test_load_example_data()
-    data(example_peptide_annotation, package = "proBatch")
-
-    example_sample_annotation$Diet_copy <- example_sample_annotation$Diet
-
-    pbf <- ProBatchFeatures(
-        data_matrix = example_proteome_matrix,
-        sample_annotation = example_sample_annotation,
-        sample_id_col = "FullRunName",
-        name = "raw"
-    )
-
+    pbf <- make_metadata_pbf()
     filtered_df <- filter_metadata_columns(
         pbf,
         duplicate_keep = "pattern",
@@ -295,20 +215,7 @@ test_that("filter_metadata_columns.ProBatchFeatures filters metadata and can upd
     expect_false("Diet" %in% colnames(filtered_df))
     expect_true("Diet_copy" %in% colnames(filtered_df))
 
-    assay_name <- pb_current_assay(pbf)
-    peptide_anno <- example_peptide_annotation
-    peptide_anno$Protein_copy <- peptide_anno$ProteinName
-    idx <- match(
-        rownames(example_proteome_matrix),
-        peptide_anno$peptide_group_label
-    )
-    peptide_anno <- peptide_anno[idx, , drop = FALSE]
-    rownames(peptide_anno) <- peptide_anno$peptide_group_label
-    peptide_anno$peptide_group_label <- NULL
-    SummarizedExperiment::rowData(pbf[[assay_name]]) <- S4Vectors::DataFrame(
-        peptide_anno
-    )
-
+    assay_name <- "feature::raw"
     updated <- filter_metadata_columns(
         pbf,
         component = "rowData",

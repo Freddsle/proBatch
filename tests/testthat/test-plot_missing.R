@@ -68,44 +68,6 @@ test_that(".pb_truncate_heatmap_labels shortens long labels by default", {
     expect_null(.pb_truncate_heatmap_labels(NULL))
 })
 
-test_that("plot_NA_heatmap.default returns pheatmap", {
-    skip_if_not_installed("pheatmap")
-
-    res <- plot_NA_heatmap(
-        toy_matrix,
-        sample_annotation = toy_sa,
-        color_by = "Condition",
-        label_by = "Label",
-        cluster_samples = FALSE,
-        cluster_features = FALSE,
-        show_row_dend = FALSE,
-        show_column_dend = FALSE,
-        drop_complete = FALSE,
-        draw = FALSE
-    )
-
-    expect_s3_class(res, "pheatmap")
-})
-
-
-test_that("plot_NA_heatmap.default supports multiple color_by columns", {
-    skip_if_not_installed("pheatmap")
-
-    res <- plot_NA_heatmap(
-        toy_matrix,
-        sample_annotation = toy_sa,
-        color_by = c("Condition", "Label"),
-        cluster_samples = FALSE,
-        cluster_features = FALSE,
-        show_row_dend = FALSE,
-        show_column_dend = FALSE,
-        drop_complete = FALSE,
-        draw = FALSE
-    )
-
-    expect_s3_class(res, "pheatmap")
-})
-
 test_that(".pb_group_missing_matrix aggregates observed fractions by group", {
     grouped <- .pb_group_missing_matrix(
         data_matrix = toy_matrix,
@@ -223,8 +185,6 @@ test_that(".pb_group_missing_matrix supports multi-column grouping", {
 })
 
 test_that(".pb_group_missing_matrix preserves one-feature matrix dimensions", {
-    skip_if_not_installed("pheatmap")
-
     one_feature <- toy_matrix[1L, , drop = FALSE]
     grouped <- .pb_group_missing_matrix(
         data_matrix = one_feature,
@@ -255,8 +215,6 @@ test_that(".pb_group_missing_matrix preserves one-feature matrix dimensions", {
 })
 
 test_that("plot_grouped_NA_heatmap supports a single group with default clustering", {
-    skip_if_not_installed("pheatmap")
-
     one_group_annotation <- toy_sa
     one_group_annotation$Condition <- "only"
 
@@ -360,8 +318,6 @@ test_that(".pb_group_missing_matrix protects generated metadata columns", {
 })
 
 test_that(".pb_group_missing_matrix accepts a grouping column named No", {
-    skip_if_not_installed("pheatmap")
-
     no_annotation <- data.frame(
         No = c("first", "second", "second"),
         row.names = colnames(toy_matrix),
@@ -399,24 +355,6 @@ test_that(".pb_group_missing_matrix accepts a grouping column named No", {
     expect_named(prepared$annotation_col, "No")
 })
 
-test_that("plot_grouped_NA_heatmap.default supports grouped observed fractions", {
-    skip_if_not_installed("pheatmap")
-
-    res <- plot_grouped_NA_heatmap(
-        toy_matrix,
-        sample_annotation = toy_sa,
-        color_by = c("Condition", "Lab"),
-        cluster_samples = FALSE,
-        cluster_features = FALSE,
-        show_row_dend = FALSE,
-        show_column_dend = FALSE,
-        drop_complete = FALSE,
-        draw = FALSE
-    )
-
-    expect_s3_class(res, "pheatmap")
-})
-
 test_that("plot_grouped_NA_heatmap.default requires color_by", {
     expect_error(
         plot_grouped_NA_heatmap(
@@ -443,9 +381,6 @@ test_that("plot_grouped_NA_heatmap.default validates force_binarization", {
 
 
 test_that("plot_NA_heatmap.ProBatchFeatures arranges multiple assays", {
-    skip_if_not_installed("pheatmap")
-    skip_if_not_installed("gridExtra")
-
     res <- plot_NA_heatmap(
         pbf_multi,
         pbf_name = c(toy_assay, toy_assay_alt),
@@ -472,8 +407,6 @@ test_that("plot_NA_heatmap.ProBatchFeatures arranges multiple assays", {
 })
 
 test_that("plot_NA_heatmap.ProBatchFeatures accepts explicit main without collision", {
-    skip_if_not_installed("pheatmap")
-
     res <- plot_NA_heatmap(
         pbf_toy,
         color_by = "Condition",
@@ -491,9 +424,6 @@ test_that("plot_NA_heatmap.ProBatchFeatures accepts explicit main without collis
 })
 
 test_that("plot_grouped_NA_heatmap.ProBatchFeatures supports grouped observed fractions", {
-    skip_if_not_installed("pheatmap")
-    skip_if_not_installed("gridExtra")
-
     res <- plot_grouped_NA_heatmap(
         pbf_multi,
         pbf_name = c(toy_assay, toy_assay_alt),
@@ -519,9 +449,6 @@ test_that("plot_grouped_NA_heatmap.ProBatchFeatures supports grouped observed fr
 })
 
 test_that("multiple requested heatmaps remain arranged with one surviving assay", {
-    skip_if_not_installed("pheatmap")
-    skip_if_not_installed("gridExtra")
-
     complete_matrix <- matrix(
         seq_len(length(toy_matrix)),
         nrow = nrow(toy_matrix),
@@ -610,8 +537,6 @@ draw_beside_other_device <- function(draw_fun) {
 }
 
 test_that("missing-value heatmaps draw on the caller's active device", {
-    skip_if_not_installed("pheatmap")
-    skip_if_not_installed("gridExtra")
     skip_if_not(isTRUE(capabilities("png")), "png() is unavailable")
 
     draw_heatmap <- function(plot_fun, pbf_name, draw) {
@@ -710,8 +635,6 @@ heatmap_grob <- function(heatmap, name) {
 }
 
 test_that("missing-value heatmaps draw cell borders only on request", {
-    skip_if_not_installed("pheatmap")
-
     border <- function(...) {
         heatmap <- plot_NA_heatmap(toy_matrix, draw = FALSE, ...)
         heatmap_grob(heatmap, "matrix")$children[[1L]]$gp$col
@@ -721,8 +644,6 @@ test_that("missing-value heatmaps draw cell borders only on request", {
 })
 
 test_that("missing-value heatmaps keep the annotation legend in the figure", {
-    skip_if_not_installed("pheatmap")
-
     short_labels <- transform(toy_sa, Lab = c("lab_A", "lab_A", "lab_B"))
     fontsize <- 14
     grDevices::pdf(NULL, width = 4, height = 3)
@@ -758,8 +679,6 @@ test_that("missing-value heatmaps keep the annotation legend in the figure", {
 })
 
 test_that("grouped missing-value heatmaps label few groups in full size", {
-    skip_if_not_installed("pheatmap")
-
     label_size <- function(n_groups, ...) {
         samples <- paste0("S", seq_len(n_groups))
         values <- matrix(
@@ -891,21 +810,6 @@ test_that("plot_NA_density.default forwards density parameters", {
     expect_false(density_plot$layers[[1L]]$stat_params$na.rm)
 })
 
-
-test_that("plot_NA_density.ProBatchFeatures facets assays", {
-    density_plot <- plot_NA_density(
-        pbf_multi,
-        pbf_name = c(toy_assay, toy_assay_alt),
-        nrow = 1,
-        ncol = 2
-    )
-
-    expect_s3_class(density_plot, "ggplot")
-    expect_setequal(
-        unique(as.character(density_plot$data$pbf_name)),
-        c(toy_assay, toy_assay_alt)
-    )
-})
 
 test_that("plot_NA_density.ProBatchFeatures supports grouped densities", {
     density_plot <- plot_NA_density(

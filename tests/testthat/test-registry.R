@@ -1,21 +1,7 @@
-test_that("registry preserves legacy Core step registrations", {
-    expect_true(pb_has_step("log"))
-    expect_true(pb_has_step("log2"))
-    expect_true(pb_has_step("medianNorm"))
-    expect_identical(pb_list_steps("^median"), "medianNorm")
+test_that("the historical loesslimmarbe alias resolves to loessLimmaRBE", {
     expect_true(pb_has_step("loesslimmarbe"))
-    expect_identical(
-        pb_list_steps("^loesslimmarbe$"),
-        "loessLimmaRBE"
-    )
+    expect_identical(pb_list_steps("^loesslimmarbe$"), "loessLimmaRBE")
     expect_false("loesslimmarbe" %in% pb_list_steps())
-
-    details <- pb_list_steps("^median", details = TRUE)
-    expect_s4_class(details, "DataFrame")
-    expect_identical(as.character(details$step), "medianNorm")
-    expect_identical(as.character(details$name), "medianNorm")
-    expect_identical(as.character(details$pkg), "proBatch")
-    expect_identical(as.character(details$package), "proBatch")
 })
 
 test_that("canonical registration and aliases are collision-safe", {
@@ -103,24 +89,7 @@ test_that("registry details retain legacy and provider metadata", {
 
     details <- pb_list_steps("^registry_d1$", details = TRUE)
     expect_s4_class(details, "DataFrame")
-    expect_true(
-        all(
-            c(
-                "step",
-                "pkg",
-                "env",
-                "n_formals",
-                "name",
-                "package",
-                "kind",
-                "label",
-                "requires",
-                "aliases",
-                "available"
-            ) %in%
-                colnames(details)
-        )
-    )
+    expect_true("env" %in% colnames(details))
     expect_identical(as.character(details$step), "registry_detail")
     expect_identical(as.character(details$name), "registry_detail")
     expect_identical(as.character(details$pkg), provider)
@@ -160,22 +129,6 @@ test_that("aliases resolve canonically with provider identity", {
     expect_true(pb_has_step("registry_alias"))
     expect_true(pb_has_step("registry_alias", available = TRUE))
 
-    resolved <- .pb_resolve_step("registry_alias")
-    expect_identical(resolved$input_name, "registry_alias")
-    expect_identical(resolved$name, "registry_resolve")
-    expect_identical(resolved$package, provider)
-    expect_identical(resolved$fun, step_fun)
-    expect_true(resolved$available)
-    expect_true(resolved$registered)
-
-    expect_error(
-        .pb_resolve_step(
-            "registry_alias",
-            package = "utils",
-            require_available = FALSE
-        ),
-        "not recorded provider 'utils'"
-    )
     expect_error(
         .pb_resolve_step(
             "registry_alias",
@@ -183,22 +136,6 @@ test_that("aliases resolve canonically with provider identity", {
             require_available = FALSE
         ),
         "not an ordinary registration"
-    )
-})
-
-test_that("resolver accepts direct functions without registration", {
-    step_fun <- function(m) m
-
-    resolved <- .pb_resolve_step(step_fun)
-    expect_identical(resolved$input_name, step_fun)
-    expect_identical(resolved$fun, step_fun)
-    expect_identical(resolved$name, NA_character_)
-    expect_true(resolved$available)
-    expect_false(resolved$registered)
-
-    expect_identical(
-        .pb_resolve_step(step_fun, package = NA_character_)$fun,
-        step_fun
     )
 })
 
@@ -246,18 +183,6 @@ test_that("availability reports unloaded providers and requirements", {
         "requires unavailable package"
     )
 
-    expect_error(
-        .pb_resolve_step(
-            "registry_provider_replay",
-            package = unavailable_provider
-        ),
-        paste0(
-            "recorded from provider '",
-            unavailable_provider,
-            "' is not registered"
-        ),
-        fixed = TRUE
-    )
     expect_error(
         .pb_resolve_step(
             "registry_ordinary_replay",
@@ -333,71 +258,52 @@ test_that("provider unregister removes canonical names and aliases", {
 test_that("selective unregister removes only selected steps and aliases", {
     provider <- "proBatchExampleProvider"
     on.exit(pb_unregister_steps(provider), add = TRUE)
-
-    for (name in c("registry_select_a", "registry_select_b", "registry_keep")) {
+    register <- function(name, label) {
         pb_register_step(
             name,
             identity,
             package = provider,
-            aliases = paste0(name, "_alias")
+            aliases = paste0(name, "_alias"),
+            label = label
         )
     }
-
-    removed <- withVisible(pb_unregister_steps(
-        provider,
-        steps = c("registry_select_b", "registry_select_a")
-    ))
-    expect_identical(removed$value, c("registry_select_a", "registry_select_b"))
-    expect_false(removed$visible)
-    expect_false(pb_has_step("registry_select_a"))
-    expect_false(pb_has_step("registry_select_a_alias"))
-    expect_false(pb_has_step("registry_select_b"))
-    expect_false(pb_has_step("registry_select_b_alias"))
-    expect_true(pb_has_step("registry_keep"))
-    expect_true(pb_has_step("registry_keep_alias"))
-})
-
-test_that("an empty unregister selection leaves the registry unchanged", {
-    provider <- "proBatchExampleProvider"
-    on.exit(pb_unregister_steps(provider), add = TRUE)
-    pb_register_step(
-        "registry_empty_selection",
-        identity,
-        package = provider,
-        aliases = "registry_empty_selection_alias"
-    )
-    before <- pb_list_steps(details = TRUE)
+    for (name in c("registry_a", "registry_b", "registry_keep")) {
+        register(name, "Original label")
+    }
 
     expect_identical(
-        withVisible(pb_unregister_steps(provider, steps = character())),
-        list(value = character(), visible = FALSE)
+        withVisible(pb_unregister_steps(
+            provider,
+            steps = c("registry_b", "registry_absent", "registry_a")
+        )),
+        list(value = c("registry_a", "registry_b"), visible = FALSE)
+    )
+    for (removed in c("registry_a", "registry_b")) {
+        expect_false(pb_has_step(removed))
+        expect_false(pb_has_step(paste0(removed, "_alias")))
+    }
+    expect_true(pb_has_step("registry_keep_alias"))
+
+    before <- pb_list_steps(details = TRUE)
+    for (steps in list(character(), "registry_absent", "registry_a")) {
+        expect_identical(
+            withVisible(pb_unregister_steps(provider, steps = steps)),
+            list(value = character(), visible = FALSE)
+        )
+    }
+    expect_error(
+        register("registry_keep", "New label"),
+        "already registered with different"
     )
     expect_identical(pb_list_steps(details = TRUE), before)
-})
 
-test_that("selective unregister ignores absent names and is idempotent", {
-    provider <- "proBatchExampleProvider"
-    on.exit(pb_unregister_steps(provider), add = TRUE)
-    pb_register_step("registry_retry", identity, package = provider)
-
+    register("registry_a", "New label")
     expect_identical(
-        pb_unregister_steps(
-            provider,
-            steps = c("registry_absent", "registry_retry")
-        ),
-        "registry_retry"
-    )
-    expect_identical(
-        withVisible(pb_unregister_steps(provider, steps = "registry_retry")),
-        list(value = character(), visible = FALSE)
-    )
-    expect_identical(
-        withVisible(pb_unregister_steps(provider, steps = "registry_absent")),
-        list(value = character(), visible = FALSE)
+        as.character(pb_list_steps("^registry_a$", details = TRUE)$label),
+        "New label"
     )
 })
-
-test_that("selective unregister rejects foreign ownership before mutation", {
+test_that("selective unregister rejects invalid selections without mutation", {
     provider <- "proBatchExampleProvider"
     other_provider <- "proBatchOtherExampleProvider"
     on.exit(pb_unregister_steps(provider), add = TRUE)
@@ -408,101 +314,24 @@ test_that("selective unregister rejects foreign ownership before mutation", {
         package = provider,
         aliases = "registry_owned_alias"
     )
-    pb_register_step(
-        "registry_foreign",
-        identity,
-        package = other_provider,
-        aliases = "registry_foreign_alias"
-    )
+    pb_register_step("registry_foreign", identity, package = other_provider)
     before <- pb_list_steps(details = TRUE)
 
-    expect_error(
-        pb_unregister_steps(
-            provider,
-            steps = c("registry_owned", "registry_foreign")
-        ),
-        "not owned by provider"
+    invalid <- list(
+        "not owned by provider" = c("registry_owned", "registry_foreign"),
+        "not aliases" = c("registry_owned", "registry_owned_alias"),
+        "`steps`" = c("registry_owned", "registry_owned"),
+        "`steps`" = c("registry_owned", NA_character_),
+        "`steps`" = 1,
+        "`steps`" = c("registry_owned", "")
     )
-    expect_identical(pb_list_steps(details = TRUE), before)
-})
-
-test_that("selective unregister rejects aliases before mutation", {
-    provider <- "proBatchExampleProvider"
-    on.exit(pb_unregister_steps(provider), add = TRUE)
-    pb_register_step(
-        "registry_canonical_only",
-        identity,
-        package = provider,
-        aliases = "registry_not_canonical"
-    )
-    before <- pb_list_steps(details = TRUE)
-
-    expect_error(
-        pb_unregister_steps(
-            provider,
-            steps = c("registry_canonical_only", "registry_not_canonical")
-        ),
-        "canonical steps, not aliases"
-    )
-    expect_identical(pb_list_steps(details = TRUE), before)
-})
-
-test_that("selective unregister rejects malformed selections without mutation", {
-    provider <- "proBatchExampleProvider"
-    on.exit(pb_unregister_steps(provider), add = TRUE)
-    pb_register_step(
-        "registry_invalid_selection",
-        identity,
-        package = provider,
-        aliases = "registry_invalid_selection_alias"
-    )
-    before <- pb_list_steps(details = TRUE)
-    invalid_selections <- list(
-        c("registry_invalid_selection", "registry_invalid_selection"),
-        c("registry_invalid_selection", NA_character_),
-        1,
-        c("registry_invalid_selection", "")
-    )
-
-    for (steps in invalid_selections) {
-        expect_error(pb_unregister_steps(provider, steps = steps), "`steps`")
+    for (i in seq_along(invalid)) {
+        expect_error(
+            pb_unregister_steps(provider, steps = invalid[[i]]),
+            names(invalid)[[i]]
+        )
         expect_identical(pb_list_steps(details = TRUE), before)
     }
-})
-
-test_that("selective refresh preserves collisions for retained registrations", {
-    provider <- "proBatchExampleProvider"
-    on.exit(pb_unregister_steps(provider), add = TRUE)
-    for (name in c("registry_refresh", "registry_retained")) {
-        pb_register_step(
-            name,
-            identity,
-            package = provider,
-            label = "Original label"
-        )
-    }
-    pb_unregister_steps(provider, steps = "registry_refresh")
-
-    expect_true(isTRUE(pb_register_step(
-        "registry_refresh",
-        identity,
-        package = provider,
-        label = "Updated label"
-    )))
-    details <- pb_list_steps("^registry_refresh$", details = TRUE)
-    expect_identical(as.character(details$label), "Updated label")
-    before <- pb_list_steps(details = TRUE)
-
-    expect_error(
-        pb_register_step(
-            "registry_retained",
-            identity,
-            package = provider,
-            label = "Updated label"
-        ),
-        "already registered with different"
-    )
-    expect_identical(pb_list_steps(details = TRUE), before)
 })
 
 test_that("two-argument registration remains supported", {

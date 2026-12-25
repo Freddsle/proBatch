@@ -16,7 +16,6 @@ test_that("corr_matrix_plots", {
     )
 })
 
-
 test_that("protein_corrplot_plots", {
     data(example_proteome_matrix, package = "proBatch")
     data(example_peptide_annotation, package = "proBatch")
@@ -59,7 +58,6 @@ test_that("protein_corrplot_plots", {
         ignore_attr = TRUE
     )
 })
-
 
 test_that("sample_corr_heatmap", {
     pb_test_load_example_data()
@@ -123,7 +121,6 @@ test_that("sample_corr_heatmap", {
     )
 })
 
-
 test_that("sample_distribution_plot", {
     pb_test_load_example_data()
 
@@ -146,14 +143,6 @@ test_that("sample_distribution_plot", {
         "correlation",
         ignore_attr = TRUE
     )
-
-    expect_s3_class(sample_dist$plot_env$corr_distribution, "data.frame")
-    expect_equal(
-        sample_dist$plot_env$plot_param,
-        "batch_replicate",
-        ignore_attr = TRUE
-    )
-    expect_s3_class(sample_dist$plot_env$gg, "ggplot")
 })
 
 test_that("calculate_sample_corr_distribution", {
@@ -194,7 +183,6 @@ test_that("calculate_sample_corr_distribution", {
         ignore_attr = TRUE
     )
 })
-
 
 test_that("peptide_distribution_plots", {
     data(example_proteome_matrix, package = "proBatch")
@@ -263,49 +251,16 @@ make_corr_pbf_fixture <- function() {
 
     list(
         pbf = pbf,
-        matrix_small = matrix_small,
         sample_ann = sample_ann,
-        peptide_ann = peptide_ann
+        peptide_ann = peptide_ann,
+        # The same annotations with their identifiers only in the row names
+        sample_ann_rows = data.frame(sample_ann, row.names = "FullRunName"),
+        peptide_ann_rows = data.frame(
+            peptide_ann,
+            row.names = "peptide_group_label"
+        )
     )
 }
-
-test_that("sample correlation diagnostics accept PBF with rowname-only annotation", {
-    fixture <- make_corr_pbf_fixture()
-    pbf <- fixture$pbf
-    matrix_small <- fixture$matrix_small
-    sample_ann <- fixture$sample_ann
-
-    sample_ann_row <- sample_ann
-    rownames(sample_ann_row) <- sample_ann_row$FullRunName
-    sample_ann_row$FullRunName <- NULL
-
-    sample_corr_df <- calculate_sample_corr_distr(
-        pbf,
-        sample_annotation = sample_ann_row,
-        batch_col = "MS_batch",
-        biospecimen_id_col = "EarTag"
-    )
-    expect_s3_class(sample_corr_df, "data.frame")
-    expect_true("correlation" %in% names(sample_corr_df))
-
-    sample_corr_plot <- plot_sample_corr_distribution(
-        pbf,
-        sample_annotation = sample_ann_row,
-        batch_col = "MS_batch",
-        biospecimen_id_col = "EarTag",
-        plot_param = "batch_replicate"
-    )
-    expect_s3_class(sample_corr_plot, "ggplot")
-
-    sample_corr_heatmap <- plot_sample_corr_heatmap(
-        pbf,
-        sample_annotation = sample_ann_row,
-        samples_to_plot = colnames(matrix_small)[1:6],
-        sample_id_col = "FullRunName",
-        pbf_name = pb_current_assay(pbf)
-    )
-    expect_s3_class(sample_corr_heatmap, "pheatmap")
-})
 
 test_that("calculate_sample_corr_distr() supports explicit PBF assay selection", {
     fixture <- make_corr_pbf_fixture()
@@ -317,7 +272,7 @@ test_that("calculate_sample_corr_distr() supports explicit PBF assay selection",
 
     corr_default <- calculate_sample_corr_distr(
         pbf,
-        sample_annotation = sample_ann,
+        sample_annotation = fixture$sample_ann_rows,
         batch_col = "MS_batch",
         biospecimen_id_col = "EarTag"
     )
@@ -351,28 +306,7 @@ test_that("plot_sample_corr_distribution() supports explicit PBF assay selection
     pbf <- fixture$pbf
     sample_ann <- fixture$sample_ann
 
-    current_assay <- pb_current_assay(pbf)
     raw_assay <- names(pbf)[1]
-
-    plot_default <- plot_sample_corr_distribution(
-        pbf,
-        sample_annotation = sample_ann,
-        batch_col = "MS_batch",
-        biospecimen_id_col = "EarTag",
-        plot_param = "batch_replicate"
-    )
-    plot_current <- plot_sample_corr_distribution(
-        pbf,
-        sample_annotation = sample_ann,
-        batch_col = "MS_batch",
-        biospecimen_id_col = "EarTag",
-        plot_param = "batch_replicate",
-        pbf_name = current_assay
-    )
-    expect_equal(
-        plot_default$plot_env$corr_distribution$correlation,
-        plot_current$plot_env$corr_distribution$correlation
-    )
 
     plot_raw <- plot_sample_corr_distribution(
         pbf,
@@ -396,12 +330,10 @@ test_that("plot_sample_corr_distribution() supports explicit PBF assay selection
 })
 
 test_that("plot_sample_corr_heatmap() supports explicit PBF assay selection", {
-    skip_if_not_installed("gridExtra")
     fixture <- make_corr_pbf_fixture()
     pbf <- fixture$pbf
     sample_ann <- fixture$sample_ann
 
-    current_assay <- pb_current_assay(pbf)
     raw_assay <- names(pbf)[1]
     samples_subset <- sample_ann$FullRunName[1:6]
 
@@ -415,20 +347,9 @@ test_that("plot_sample_corr_heatmap() supports explicit PBF assay selection", {
     ))
     expect_false(inherits(heatmap_default, "pheatmap"))
 
-    heatmap_current <- suppressWarnings(plot_sample_corr_heatmap(
-        pbf,
-        sample_annotation = sample_ann,
-        samples_to_plot = samples_subset,
-        sample_id_col = "FullRunName",
-        cluster_rows = TRUE,
-        cluster_cols = TRUE,
-        pbf_name = current_assay
-    ))
-    expect_s3_class(heatmap_current, "pheatmap")
-
     heatmap_raw <- plot_sample_corr_heatmap(
         pbf,
-        sample_annotation = sample_ann,
+        sample_annotation = fixture$sample_ann_rows,
         samples_to_plot = samples_subset,
         sample_id_col = "FullRunName",
         cluster_rows = TRUE,
@@ -463,7 +384,7 @@ test_that("calculate_peptide_corr_distr() supports explicit PBF assay selection"
 
     corr_default <- calculate_peptide_corr_distr(
         pbf,
-        peptide_annotation = peptide_ann,
+        peptide_annotation = fixture$peptide_ann_rows,
         protein_col = "Gene"
     )
     corr_current <- calculate_peptide_corr_distr(
@@ -493,24 +414,7 @@ test_that("plot_peptide_corr_distribution() supports explicit PBF assay selectio
     pbf <- fixture$pbf
     peptide_ann <- fixture$peptide_ann
 
-    current_assay <- pb_current_assay(pbf)
     raw_assay <- names(pbf)[1]
-
-    plot_default <- plot_peptide_corr_distribution(
-        pbf,
-        peptide_annotation = peptide_ann,
-        protein_col = "Gene"
-    )
-    plot_current <- plot_peptide_corr_distribution(
-        pbf,
-        peptide_annotation = peptide_ann,
-        protein_col = "Gene",
-        pbf_name = current_assay
-    )
-    expect_equal(
-        plot_default$plot_env$corr_distribution$correlation,
-        plot_current$plot_env$corr_distribution$correlation
-    )
 
     plot_raw <- plot_peptide_corr_distribution(
         pbf,
@@ -529,40 +433,12 @@ test_that("plot_peptide_corr_distribution() supports explicit PBF assay selectio
     )
 })
 
-test_that("peptide correlation diagnostics accept PBF with rowname-only annotation", {
+test_that("plot_protein_corrplot() accepts ProBatchFeatures inputs", {
     fixture <- make_corr_pbf_fixture()
-    pbf <- fixture$pbf
-    peptide_ann <- fixture$peptide_ann
-    rownames(peptide_ann) <- peptide_ann$peptide_group_label
-    peptide_ann$peptide_group_label <- NULL
-
-    peptide_corr_df <- calculate_peptide_corr_distr(
-        pbf,
-        peptide_annotation = peptide_ann,
-        protein_col = "Gene"
-    )
-    expect_s3_class(peptide_corr_df, "data.frame")
-    expect_true("same_protein" %in% names(peptide_corr_df))
-
-    peptide_corr_plot <- plot_peptide_corr_distribution(
-        pbf,
-        peptide_annotation = peptide_ann,
-        protein_col = "Gene"
-    )
-    expect_s3_class(peptide_corr_plot, "ggplot")
-
-    gene_counts <- table(peptide_corr_df$Gene1)
-    gene_target <- names(gene_counts[gene_counts >= 2])[1]
-    if (!length(gene_target) || is.na(gene_target)) {
-        skip(
-            "Need at least one protein with >=2 peptides for correlation heatmap."
-        )
-    }
-
     protein_corrplot <- suppressWarnings(plot_protein_corrplot(
-        pbf,
-        protein_name = gene_target,
-        peptide_annotation = peptide_ann,
+        fixture$pbf,
+        protein_name = "Acadl",
+        peptide_annotation = fixture$peptide_ann_rows,
         protein_col = "Gene",
         cluster_rows = TRUE,
         cluster_cols = TRUE

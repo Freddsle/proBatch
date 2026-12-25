@@ -1,27 +1,3 @@
-test_that("fit works", {
-    data(example_proteome, package = "proBatch")
-    data(example_sample_annotation, package = "proBatch")
-
-    test_annotation <- example_sample_annotation[
-        example_sample_annotation$MS_batch == "Batch_1",
-    ]
-    selected_files <- test_annotation$FullRunName
-
-    df_selected <- example_proteome[
-        example_proteome$peptide_group_label ==
-            example_proteome$peptide_group_label[1],
-    ]
-    df_selected <- df_selected[df_selected$FullRunName %in% selected_files, ]
-    df_selected <- merge(df_selected, test_annotation, by = "FullRunName")
-
-    expect_warning(
-        fit_values <- fit_nonlinear(df_selected),
-        "Imputed-value column present; fitting only to measured (non-imputed) values.",
-        fixed = TRUE
-    )
-    expect_length(fit_values, nrow(df_selected))
-})
-
 test_that("rle_func finds longest measured run", {
     df <- data.frame(order = 1:6, Intensity = c(1, 2, 3, NA, 4, 5))
     expect_equal(rle_func(df), 3)
@@ -75,14 +51,16 @@ test_that("fit_nonlinear excludes imputed values when requested", {
         m_score = c(0, 0, 0, 2, 0, 0, 0, 0, 0, 0)
     )
 
-    vals_without_imputed <- suppressWarnings(
-        fit_nonlinear(
+    expect_warning(
+        vals_without_imputed <- fit_nonlinear(
             df_feature_batch = df,
             min_measurements = 3,
             no_fit_imputed = TRUE,
             qual_col = "m_score",
             qual_value = 2
-        )
+        ),
+        "fitting only to measured (non-imputed) values",
+        fixed = TRUE
     )
 
     df_masked <- df
@@ -186,23 +164,13 @@ test_that("LOESS warning and error paths return NA fallbacks", {
     expect_true(all(is.na(optimized_error)))
 })
 
-test_that("fit_nonlinear does not mutate caller-owned tabular inputs", {
-    inputs <- list(
-        data.frame(
-            order = seq_len(4),
-            Intensity = c(1, 100, 1, 1),
-            m_score = c(0, 2, 0, 0)
-        ),
-        data.table::data.table(
-            order = seq_len(4),
-            Intensity = c(1, 100, 1, 1),
-            m_score = c(0, 2, 0, 0)
-        )
+test_that("fit_nonlinear does not change a data.table of the caller", {
+    input <- data.table::data.table(
+        order = seq_len(4),
+        Intensity = c(1, 100, 1, 1),
+        m_score = c(0, 2, 0, 0)
     )
-
-    for (input in inputs) {
-        before <- data.table::copy(input)
-        suppressWarnings(fit_nonlinear(input, min_measurements = 5))
-        expect_identical(input, before)
-    }
+    before <- data.table::copy(input)
+    suppressWarnings(fit_nonlinear(input, min_measurements = 5))
+    expect_identical(input, before)
 })

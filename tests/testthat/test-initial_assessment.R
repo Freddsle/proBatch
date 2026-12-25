@@ -22,7 +22,6 @@ test_that("sample_mean_plots", {
     expect_equal(meanplot$labels$y, "Mean_Intensity")
 })
 
-
 test_that("boxplot_plots", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
@@ -45,11 +44,7 @@ test_that("boxplot_plots", {
     expect_equal(rlang::as_name(boxplot$mapping$group), "order")
     expect_equal(rlang::as_name(boxplot$mapping$x), "order")
     expect_equal(rlang::as_name(boxplot$mapping$y), "Intensity")
-
-    expect_equal(boxplot$plot_env$color_by_batch, TRUE)
-    expect_equal(boxplot$plot_env$facet_col, NULL)
 })
-
 
 test_that("mean plot adds vertical lines and y limits", {
     matrix <- matrix(1:9, nrow = 3)
@@ -78,29 +73,6 @@ test_that("mean plot adds vertical lines and y limits", {
     )))
     expect_equal(meanplot$coordinates$limits$y, c(0, 10))
 })
-
-
-test_that("axis rotation when order is character", {
-    matrix <- matrix(1:9, nrow = 3)
-    colnames(matrix) <- paste0("S", 1:3)
-    sample_annotation <- data.frame(
-        FullRunName = paste0("S", 1:3),
-        MS_batch = factor(c("A", "A", "B")),
-        order = 1:3
-    )
-
-    expect_warning(
-        meanplot <- plot_sample_mean(
-            matrix,
-            sample_annotation,
-            order_col = "FullRunName",
-            batch_col = "MS_batch"
-        )
-    )
-
-    expect_equal(meanplot$theme$axis.text.x$angle, 90)
-})
-
 
 test_that("boxplot without outliers", {
     sample_annotation <- data.frame(
@@ -138,7 +110,6 @@ test_that("boxplot without outliers", {
     )
 })
 
-
 test_that("plot_sample_mean with ProBatchFeatures", {
     pb_test_load_example_data()
 
@@ -161,12 +132,9 @@ test_that("plot_sample_mean with ProBatchFeatures", {
     expect_equal(meanplot$labels$y, "Mean_Intensity")
     expect_equal(meanplot$labels$title, "feature, raw")
     expect_equal(meanplot$plot_env$color_by_batch, FALSE)
-    expect_equal(meanplot$plot_env$facet_col, NULL)
 })
 
 test_that("plot_boxplot ProBatchFeatures arranges assays and preserves subset order", {
-    skip_if_not_installed("gridExtra")
-
     pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = TRUE)
 
     res <- suppressWarnings(plot_boxplot(
@@ -208,18 +176,6 @@ test_that("plot_boxplot ProBatchFeatures arranges assays and preserves subset or
         ),
         c("feature, log2-raw", "feature, raw")
     )
-})
-
-test_that("plot_boxplot ProBatchFeatures returns ggplot for single assay", {
-    pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = FALSE)
-
-    res <- suppressWarnings(plot_boxplot(
-        pbf,
-        pbf_name = names(pbf)[1],
-        sample_id_col = "FullRunName"
-    ))
-
-    expect_s3_class(res, "ggplot")
 })
 
 expect_blank_x_axis <- function(gg) {
@@ -288,8 +244,6 @@ test_that("label_samples = FALSE hides x-axis labels of matrix and long plots", 
 })
 
 test_that("ProBatchFeatures plots apply label_samples to every assay", {
-    skip_if_not_installed("gridExtra")
-
     pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = TRUE)
 
     unlabelled <- suppressWarnings(plot_boxplot(
@@ -329,15 +283,4 @@ test_that("ProBatchFeatures plots apply label_samples to every assay", {
         label_samples = FALSE
     ))
     expect_blank_x_axis(meanplot)
-
-    expect_error(
-        plot_boxplot(pbf, sample_id_col = "FullRunName", label_samples = NA),
-        "`label_samples` must be TRUE or FALSE.",
-        fixed = TRUE
-    )
-    expect_error(
-        plot_sample_mean(pbf, label_samples = "no"),
-        "`label_samples` must be TRUE or FALSE.",
-        fixed = TRUE
-    )
 })

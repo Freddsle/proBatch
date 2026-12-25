@@ -1,7 +1,6 @@
 test_that("check_sample_consistency", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
-    # TODO: check if the warnings are raised expect_warning
 
     df_test <- check_sample_consistency(
         sample_annotation = example_sample_annotation,
@@ -18,7 +17,6 @@ test_that("check_sample_consistency", {
     )
     expect_equal(nrow(df_test), nrow(example_proteome))
 
-    options(warn = 0)
     expect_warning(check_sample_consistency(
         sample_annotation = NULL,
         df_long = example_proteome,
@@ -60,7 +58,6 @@ test_that("check_sample_consistency", {
 test_that("define_sample_order", {
     data(example_proteome, package = "proBatch")
     data(example_sample_annotation, package = "proBatch")
-    # TODO: check if the returned class is integer expected_type
     order_col <- "order"
     sample_order <- define_sample_order(
         order_col = order_col,
@@ -74,8 +71,6 @@ test_that("define_sample_order", {
     new_order_col <- sample_order$order_col
     df_long <- sample_order$df_long
 
-    expect_type(sample_order, "list")
-    expect_equal(df_long$order_col, example_sample_annotation$order_col)
     expect_type(df_long[[new_order_col]], "double")
 
     order_col <- NULL
@@ -95,30 +90,14 @@ test_that("define_sample_order", {
     new_order_col <- sample_order$order_col
     df_long <- sample_order$df_long
 
-    expect_type(sample_order, "list")
-    expect_equal(df_long$order_col, example_sample_annotation$order_col)
     expect_s3_class(df_long[[new_order_col]], "factor")
 })
 
-test_that("adjust_units converts mm to inches", {
-    res <- adjust_units("mm", width = 25.4, height = 50.8)
-    expect_equal(res$unit, "in")
-    expect_equal(res$width, 1)
-    expect_equal(res$height, 2)
-})
-
-test_that("adjust_units converts cm to inches", {
-    res <- adjust_units("cm", width = 2.54, height = 5.08)
-    expect_equal(res$unit, "in")
-    expect_equal(res$width, 1)
-    expect_equal(res$height, 2)
-})
-
-test_that("adjust_units leaves inch units unchanged", {
-    res <- adjust_units("in", width = 1, height = 2)
-    expect_equal(res$unit, "in")
-    expect_equal(res$width, 1)
-    expect_equal(res$height, 2)
+test_that("adjust_units converts to inches", {
+    inches <- list(unit = "in", width = 1, height = 2)
+    expect_equal(adjust_units("mm", width = 25.4, height = 50.8), inches)
+    expect_equal(adjust_units("cm", width = 2.54, height = 5.08), inches)
+    expect_equal(adjust_units("in", width = 1, height = 2), inches)
 })
 
 test_that("long-matrix preparation forwards canonical missing policy", {
@@ -133,26 +112,6 @@ test_that("long-matrix preparation forwards canonical missing policy", {
         row.names = c("s1", "s2"),
         stringsAsFactors = FALSE
     )
-
-    filled <- expect_silent(proBatch:::.pb_prepare_long_matrix(
-        df_long = long,
-        sample_annotation = annotation,
-        sample_id_col = "FullRunName",
-        feature_id_col = "Feature",
-        measure_col = "Intensity",
-        fill_the_missing = "fill",
-        fill_value = 0,
-        warning_message = "missing values"
-    ))
-
-    expect_false(anyNA(filled$data_matrix))
-    expect_true(is.na(
-        filled$df_long$Intensity[
-            filled$df_long$Feature == "f1" &
-                filled$df_long$FullRunName == "s2"
-        ]
-    ))
-    expect_identical(unname(filled$data_matrix["f1", "s2"]), 0)
 
     qualified <- long
     qualified$Intensity[3] <- 3

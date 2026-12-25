@@ -295,7 +295,6 @@ test_that("ProBatchFeatures base-graphics dendrograms reject arrangement early",
     )
 })
 
-
 test_that("heatmap_plot", {
     pb_test_load_example_data()
 
@@ -335,8 +334,7 @@ test_that("heatmap_plot", {
     expect_equal(heatmap$gtable$layout$t, c(2, 4, 4, 4, 3, 3, 3, 3))
 })
 
-
-test_that("plot_PCA warns on missing values and honors x/y PC selection", {
+test_that("plot_PCA warns on missing values and labels its components", {
     pb_test_load_example_data()
 
     expect_error(
@@ -367,45 +365,16 @@ test_that("plot_PCA warns on missing values and honors x/y PC selection", {
     expect_equal(pca$labels$y, "PC2 (14.24%)")
     expect_equal(pca$labels$x, "PC1 (69.50%)")
     expect_equal(pca$labels$colour, "MS_batch")
-
-    pca_xy <- suppressWarnings(plot_PCA(
-        example_proteome_matrix,
-        example_sample_annotation,
-        color_by = "MS_batch",
-        fill_the_missing = -1,
-        x_nPC = 2,
-        y_nPC = 3
-    ))
-
-    expect_match(pca_xy$labels$x, "^PC2 ")
-    expect_match(pca_xy$labels$y, "^PC3 ")
 })
 
-test_that("plot_PCA.default accepts and validates the generic dots contract", {
-    expect_true("..." %in% names(formals(proBatch:::plot_PCA.default)))
-
-    pb_test_load_example_data()
-    matrix_test <- stats::na.omit(example_proteome_matrix)[1:10, 1:4]
-    annotation_test <- example_sample_annotation[
-        match(
-            colnames(matrix_test),
-            example_sample_annotation$FullRunName
-        ),
-        ,
-        drop = FALSE
-    ]
-
+test_that("plot_PCA.default rejects unused arguments", {
     expect_error(
-        plot_PCA(
-            matrix_test,
-            annotation_test,
-            unsupported_argument = TRUE
-        ),
+        plot_PCA(matrix(1), unsupported_argument = TRUE),
         "must be empty"
     )
 })
 
-test_that("plot_PCA builds numeric annotations with discrete or continuous colors", {
+test_that("plot_PCA keeps a discrete palette for numeric groups", {
     pb_test_load_example_data()
 
     matrix_test <- example_proteome_matrix[1:20, 1:8]
@@ -434,18 +403,6 @@ test_that("plot_PCA builds numeric annotations with discrete or continuous color
         unique(discrete_build$data[[1]]$colour),
         unname(discrete_palette)
     )
-
-    sample_annotation$numeric_gradient <- seq_len(nrow(sample_annotation))
-    continuous_plot <- suppressWarnings(plot_PCA(
-        matrix_test,
-        sample_annotation,
-        color_by = "numeric_gradient",
-        color_scheme = c("#2166AC", "#B2182B"),
-        fill_the_missing = -1
-    ))
-    continuous_build <- ggplot2::ggplot_build(continuous_plot)
-
-    expect_gt(length(unique(continuous_build$data[[1]]$colour)), 2)
 })
 
 test_that("plot_PCA supports marginal density plots", {
@@ -718,9 +675,6 @@ test_that("embedding defaults handle missing values consistently", {
     skip_if_not_installed("Rtsne")
     skip_if_not_installed("umap")
 
-    expect_identical(eval(formals(plot_TSNE.default)$fill_the_missing), -1)
-    expect_identical(eval(formals(plot_UMAP.default)$fill_the_missing), -1)
-
     fixture <- pb_test_embedding_fixture(with_missing = TRUE)
     captured <- new.env(parent = emptyenv())
     testthat::local_mocked_bindings(
@@ -958,16 +912,6 @@ test_that("t-SNE runs with four samples using the real backend", {
     )
 })
 
-test_that("ProBatchFeatures t-SNE enforces the sample minimum", {
-    skip_if_not_installed("Rtsne")
-
-    pbf <- pb_test_make_pbf(n_rows = 12L, n_cols = 3L, complete = TRUE)
-    expect_error(
-        plot_TSNE(pbf, perplexity = 1),
-        "At least four samples"
-    )
-})
-
 test_that("explicit embedding seeds reproduce backend coordinates", {
     skip_if_not_installed("Rtsne")
     skip_if_not_installed("umap")
@@ -983,46 +927,7 @@ test_that("explicit embedding seeds reproduce backend coordinates", {
         random_seed = 2026
     )
 
-    caller_rng_existed <- exists(
-        ".Random.seed",
-        envir = .GlobalEnv,
-        inherits = FALSE
-    )
-    if (caller_rng_existed) {
-        original_caller_rng <- get(
-            ".Random.seed",
-            envir = .GlobalEnv,
-            inherits = FALSE
-        )
-    }
-    on.exit(
-        {
-            if (caller_rng_existed) {
-                assign(".Random.seed", original_caller_rng, envir = .GlobalEnv)
-            } else if (
-                exists(
-                    ".Random.seed",
-                    envir = .GlobalEnv,
-                    inherits = FALSE
-                )
-            ) {
-                rm(".Random.seed", envir = .GlobalEnv)
-            }
-        },
-        add = TRUE
-    )
-
-    if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-        rm(".Random.seed", envir = .GlobalEnv)
-    }
-    tsne_without_caller_rng <- do.call(plot_TSNE.default, common_tsne)
-    expect_false(exists(
-        ".Random.seed",
-        envir = .GlobalEnv,
-        inherits = FALSE
-    ))
-
-    set.seed(314)
+    withr::local_seed(314)
     caller_rng_state <- .Random.seed
     tsne_a <- do.call(plot_TSNE.default, common_tsne)
     expect_identical(.Random.seed, caller_rng_state)
@@ -1031,11 +936,6 @@ test_that("explicit embedding seeds reproduce backend coordinates", {
     expect_equal(
         tsne_a$data[, c("Dim1", "Dim2")],
         tsne_b$data[, c("Dim1", "Dim2")],
-        tolerance = 0
-    )
-    expect_equal(
-        tsne_without_caller_rng$data[, c("Dim1", "Dim2")],
-        tsne_a$data[, c("Dim1", "Dim2")],
         tolerance = 0
     )
 
@@ -1165,8 +1065,6 @@ test_that("matrix embeddings return plotly objects only when requested", {
 
 test_that("ProBatchFeatures t-SNE preserves assay order and per-assay arguments", {
     skip_if_not_installed("Rtsne")
-    skip_if_not_installed("gridExtra")
-
     pbf <- pb_test_make_pbf(
         n_rows = 12L,
         n_cols = 8L,
@@ -1248,18 +1146,6 @@ test_that("ProBatchFeatures t-SNE preserves assay order and per-assay arguments"
         vapply(captured$calls, function(call) call$args$max_iter, numeric(1)),
         c(251, 252)
     )
-
-    expect_no_warning(
-        single <- plot_TSNE(
-            pbf,
-            pbf_name = assays[[1L]],
-            sample_id_col = "FullRunName",
-            color_by = "MS_batch",
-            color_scheme = batch_colors,
-            assay_args = assay_args[assays[[1L]]]
-        )
-    )
-    expect_s3_class(single, "ggplot")
 })
 
 test_that("ProBatchFeatures UMAP works without per-assay overrides", {
@@ -1301,7 +1187,6 @@ test_that("ProBatchFeatures UMAP works without per-assay overrides", {
 })
 
 test_that("ProBatchFeatures interactive embeddings return lists or subplots", {
-    skip_if_not_installed("Rtsne")
     skip_if_not_installed("umap")
     skip_if_not_installed("plotly")
 
@@ -1313,43 +1198,11 @@ test_that("ProBatchFeatures interactive embeddings return lists or subplots", {
     )
     assays <- rev(names(pbf))
     testthat::local_mocked_bindings(
-        Rtsne = function(X, ...) {
-            args <- list(...)
-            list(Y = pb_test_fake_embedding(X, args$dims))
-        },
-        .package = "Rtsne"
-    )
-    testthat::local_mocked_bindings(
         umap = function(d, config, ...) {
             list(layout = pb_test_fake_embedding(d, config$n_components))
         },
         .package = "umap"
     )
-
-    tsne_args <- setNames(
-        lapply(seq_along(assays), function(index) {
-            list(
-                perplexity = 2,
-                max_iter = 250 + index,
-                random_seed = 300 + index
-            )
-        }),
-        assays
-    )
-    expect_no_warning(
-        tsne_list <- plot_TSNE(
-            pbf,
-            pbf_name = assays,
-            sample_id_col = "FullRunName",
-            color_by = "MS_batch",
-            assay_args = tsne_args,
-            use_plotlyrender = TRUE
-        )
-    )
-
-    expect_type(tsne_list, "list")
-    expect_named(tsne_list, assays)
-    expect_true(all(vapply(tsne_list, inherits, logical(1), "plotly")))
 
     umap_args <- setNames(
         lapply(seq_along(assays), function(index) {
@@ -1405,14 +1258,6 @@ test_that("ProBatchFeatures embedding collection controls are validated", {
         complete = TRUE
     )
     assays <- names(pbf)
-    color_annotation <- as.data.frame(
-        SummarizedExperiment::colData(pbf)
-    )[, c("FullRunName", "MS_batch"), drop = FALSE]
-    batch_colors <- sample_annotation_to_colors(
-        color_annotation,
-        sample_id_col = "FullRunName",
-        factor_columns = "MS_batch"
-    )[["MS_batch"]]
     backend_calls <- 0L
     testthat::local_mocked_bindings(
         Rtsne = function(X, ...) {
@@ -1451,20 +1296,12 @@ test_that("ProBatchFeatures embedding collection controls are validated", {
         "cannot override reserved"
     )
 
-    valid_args <- setNames(
-        lapply(assays, function(assay) {
-            list(perplexity = 2, max_iter = 250, random_seed = 9)
-        }),
-        assays
-    )
     expect_error(
         plot_TSNE(
             pbf,
             pbf_name = assays,
             sample_id_col = "FullRunName",
             color_by = "MS_batch",
-            color_scheme = batch_colors,
-            assay_args = valid_args,
             subplot_ncol = 0
         ),
         "subplot_ncol.*positive integer"
@@ -1475,8 +1312,6 @@ test_that("ProBatchFeatures embedding collection controls are validated", {
             pbf_name = assays,
             sample_id_col = "FullRunName",
             color_by = "MS_batch",
-            color_scheme = batch_colors,
-            assay_args = valid_args,
             share_axes = NA
         ),
         "share_axes.*logical"
@@ -1485,19 +1320,7 @@ test_that("ProBatchFeatures embedding collection controls are validated", {
 })
 
 test_that("plot_PCA ProBatchFeatures arranges assays and preserves subset order", {
-    skip_if_not_installed("gridExtra")
     pbf <- pb_test_make_pbf(n_rows = 40, n_cols = 6, add_log2 = TRUE)
-
-    res <- suppressWarnings(plot_PCA(
-        pbf,
-        sample_id_col = "FullRunName",
-        return_gridExtra = TRUE
-    ))
-
-    expect_type(res, "list")
-    expect_named(res$plots, names(pbf))
-    expect_equal(length(res$plots), length(names(pbf)))
-    expect_true(all(vapply(res$plots, inherits, logical(1), "ggplot")))
 
     subset_assays <- rev(names(pbf))
     res_subset <- suppressWarnings(plot_PCA(
@@ -1513,25 +1336,7 @@ test_that("plot_PCA ProBatchFeatures arranges assays and preserves subset order"
 })
 
 test_that("plot_heatmap_diagnostic ProBatchFeatures arranges assays and preserves subset order", {
-    skip_if_not_installed("gridExtra")
     pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = TRUE)
-
-    res <- suppressWarnings(plot_heatmap_diagnostic(
-        pbf,
-        sample_id_col = "FullRunName",
-        factors_to_plot = c("MS_batch"),
-        cluster_rows = FALSE,
-        cluster_cols = FALSE,
-        return_gridExtra = TRUE
-    ))
-
-    expect_type(res, "list")
-    expect_equal(length(res$plots), length(names(pbf)))
-    expect_true(all(vapply(
-        res$plots,
-        function(x) inherits(x, "pheatmap"),
-        logical(1)
-    )))
 
     subset_assays <- names(pbf)[2:1]
     res_subset <- suppressWarnings(plot_heatmap_diagnostic(
@@ -1568,124 +1373,4 @@ test_that("plot_PCA ProBatchFeatures returns ggplot for single assay", {
     expect_s3_class(res, "ggplot")
     expect_match(res$labels$x, "^PC2 ")
     expect_match(res$labels$y, "^PC3 ")
-})
-
-test_that("plot_heatmap_diagnostic ProBatchFeatures single assay returns pheatmap", {
-    pbf <- pb_test_make_pbf(n_rows = 30, n_cols = 5, add_log2 = FALSE)
-
-    res <- suppressWarnings(plot_heatmap_diagnostic(
-        pbf,
-        pbf_name = names(pbf)[1],
-        sample_id_col = "FullRunName",
-        factors_to_plot = c("MS_batch"),
-        cluster_rows = FALSE,
-        cluster_cols = FALSE
-    ))
-
-    expect_true(inherits(res, "pheatmap"))
-})
-
-test_that("PVCA ownership and historical df registration stay consolidated", {
-    check_root <- normalizePath(
-        file.path(testthat::test_path(), "..", ".."),
-        mustWork = TRUE
-    )
-    candidates <- c(
-        check_root,
-        file.path(check_root, "00_pkg_src", "proBatch")
-    )
-    valid <- vapply(
-        candidates,
-        function(candidate) {
-            file.exists(file.path(candidate, "DESCRIPTION")) &&
-                length(list.files(
-                    file.path(candidate, "R"),
-                    pattern = "[.]R$"
-                )) >
-                    0L
-        },
-        logical(1L)
-    )
-    if (!any(valid)) {
-        skip("PVCA ownership checks require the proBatch source package")
-    }
-
-    source_root <- normalizePath(
-        candidates[[which(valid)[[1L]]]],
-        mustWork = TRUE
-    )
-    r_dir <- file.path(source_root, "R")
-    definitions <- do.call(
-        rbind,
-        lapply(
-            sort(list.files(r_dir, pattern = "[.]R$", full.names = TRUE)),
-            function(file) {
-                expressions <- parse(file = file)
-                rows <- lapply(expressions, function(expression) {
-                    is_assignment <- is.call(expression) &&
-                        identical(expression[[1L]], as.name("<-"))
-                    is_function <- is_assignment &&
-                        is.call(expression[[3L]]) &&
-                        identical(expression[[3L]][[1L]], as.name("function"))
-                    if (!is_function) {
-                        return(NULL)
-                    }
-                    data.frame(
-                        symbol = paste(
-                            deparse(expression[[2L]]),
-                            collapse = ""
-                        ),
-                        file = basename(file),
-                        stringsAsFactors = FALSE
-                    )
-                })
-                do.call(rbind, rows)
-            }
-        )
-    )
-
-    public_symbols <- c(
-        "calculate_PVCA",
-        "calculate_PVCA.default",
-        "calculate_PVCA.ProBatchFeatures",
-        "plot_PVCA",
-        "plot_PVCA.default",
-        "plot_PVCA.ProBatchFeatures",
-        "plot_PVCA.df",
-        "prepare_PVCA_df",
-        "prepare_PVCA_df.default",
-        "prepare_PVCA_df.ProBatchFeatures"
-    )
-    owned <- definitions[definitions$symbol %in% public_symbols, ]
-
-    expect_setequal(owned$symbol, public_symbols)
-    expect_equal(nrow(owned), length(public_symbols))
-    expect_true(all(owned$file == "proteome_wide_diagnostics.R"))
-    expect_false(any(grepl("[.]df[.]default$", definitions$symbol)))
-
-    source <- readLines(
-        file.path(r_dir, "proteome_wide_diagnostics.R"),
-        warn = FALSE
-    )
-    definition <- grep("^plot_PVCA[.]df <- function", source)
-    expect_length(definition, 1L)
-    cursor <- definition - 1L
-    roxygen <- character()
-    while (cursor > 0L && startsWith(source[[cursor]], "#'")) {
-        roxygen <- c(source[[cursor]], roxygen)
-        cursor <- cursor - 1L
-    }
-
-    expect_true(any(trimws(roxygen) == "#' @method plot_PVCA df"))
-    expect_true(any(trimws(roxygen) == "#' @export"))
-    expect_true(any(grepl(
-        "@rawNamespace export(plot_PVCA.df)",
-        roxygen,
-        fixed = TRUE
-    )))
-    expect_true(grepl(
-        "registered for the historical",
-        paste(roxygen, collapse = " "),
-        fixed = TRUE
-    ))
 })

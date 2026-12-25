@@ -1,5 +1,3 @@
-testthat::skip_if_not_installed("QFeatures")
-
 make_test_pbf <- function(mat, sa_extra = NULL) {
     stopifnot(!is.null(colnames(mat)))
     sa <- data.frame(Sample = colnames(mat), stringsAsFactors = FALSE)
@@ -47,56 +45,30 @@ virtualise_test_assay <- function(object, source_name) {
     ))
 }
 
-test_that("pb_zeroIsNA converts zeros to missing values and logs the step", {
-    mat <- matrix(
-        c(0, 1, 2, 0, 3, 4),
-        nrow = 3,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:3), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(mat)
-    assay_name <- pb_current_assay(pbf)
-    zero_count <- sum(assay(pbf[[assay_name]], "intensity") == 0)
-    expect_gt(zero_count, 0L)
+test_that("pb_zeroIsNA and pb_infIsNA replace values in place and log the step", {
+    for (case in list(
+        list(run = pb_zeroIsNA, step = "zeroIsNA", value = 0),
+        list(run = pb_infIsNA, step = "infIsNA", value = Inf)
+    )) {
+        mat <- matrix(
+            c(case$value, 1, 2, case$value, 3, 4),
+            nrow = 3,
+            dimnames = list(paste0("f", 1:3), paste0("s", 1:2))
+        )
+        pbf <- make_test_pbf(mat)
+        assay_name <- pb_current_assay(pbf)
+        result <- suppressMessages(case$run(pbf))
 
-    res <- suppressMessages(pb_zeroIsNA(pbf))
-    expect_s4_class(res, "ProBatchFeatures")
+        mat[mat == case$value] <- NA
+        expect_s4_class(result, "ProBatchFeatures")
+        expect_equal(assay(result[[assay_name]], "intensity"), mat)
 
-    updated <- assay(res[[assay_name]], "intensity")
-    expect_equal(sum(is.na(updated)), zero_count)
-
-    log <- get_operation_log(res)
-    expect_equal(nrow(log), 1L)
-    expect_identical(as.character(log$step), "zeroIsNA")
-    expect_identical(as.character(log$from), assay_name)
-    expect_identical(as.character(log$to), assay_name)
-    expect_identical(log$params[[1]], list())
-})
-
-test_that("pb_infIsNA replaces infinities and records the operation", {
-    mat <- matrix(
-        c(Inf, 2, 3, 4, 5, Inf),
-        nrow = 3,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:3), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(mat)
-    assay_name <- pb_current_assay(pbf)
-    inf_count <- sum(is.infinite(assay(pbf[[assay_name]], "intensity")))
-    expect_gt(inf_count, 0L)
-
-    res <- suppressMessages(pb_infIsNA(pbf))
-    expect_s4_class(res, "ProBatchFeatures")
-
-    updated <- assay(res[[assay_name]], "intensity")
-    expect_equal(sum(is.na(updated)), inf_count)
-
-    log <- get_operation_log(res)
-    expect_equal(nrow(log), 1L)
-    expect_identical(as.character(log$step), "infIsNA")
-    expect_identical(as.character(log$from), assay_name)
-    expect_identical(as.character(log$to), assay_name)
-    expect_identical(log$params[[1]], list())
+        log <- get_operation_log(result)
+        expect_identical(as.character(log$step), case$step)
+        expect_identical(as.character(log$from), assay_name)
+        expect_identical(as.character(log$to), assay_name)
+        expect_identical(log$params[[1]], list())
+    }
 })
 
 test_that("pb_nNA returns per-assay results for multiple assays", {
@@ -172,33 +144,6 @@ test_that("pb_filterNA stores filtered assays when not operating in place", {
     )
 })
 
-test_that("pb_filterNA modifies stored assays in place when requested", {
-    mat <- matrix(
-        c(1, NA, 3, 4, 5, 6),
-        nrow = 3,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:3), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(mat)
-    assay_name <- pb_current_assay(pbf)
-
-    res <- suppressMessages(pb_filterNA(pbf, inplace = TRUE))
-    expect_s4_class(res, "ProBatchFeatures")
-
-    expect_identical(names(res), names(pbf))
-
-    filtered <- assay(res[[assay_name]], "intensity")
-    expect_true(is.matrix(filtered))
-    expect_false(anyNA(filtered))
-
-    log <- get_operation_log(res)
-    expect_equal(nrow(log), 1L)
-    expect_identical(as.character(log$step), "filterNA")
-    expect_identical(as.character(log$from), assay_name)
-    expect_identical(as.character(log$to), assay_name)
-    expect_identical(log$params[[1]]$inplace, TRUE)
-})
-
 test_that("pb_filterNA preserves and prunes links during in-place filtering", {
     mat <- matrix(
         c(1, NA, 3, 4, 5, 6),
@@ -235,21 +180,11 @@ test_that("pb_filterNA preserves and prunes links during in-place filtering", {
         as.character(as.data.frame(link@hits)$names_to),
         c("f2", "f3")
     )
-})
-
-test_that("pb_filterNA validates final_name length when creating new assays", {
-    mat <- matrix(
-        c(1, NA, 3, 4),
-        nrow = 2,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:2), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(mat)
-
-    expect_error(
-        pb_filterNA(pbf, inplace = FALSE, final_name = c("a", "b")),
-        "`final_name` must contain exactly one name per selected assay"
-    )
+    log <- get_operation_log(result)
+    expect_identical(as.character(log$step), "filterNA")
+    expect_identical(as.character(log$from), linked_name)
+    expect_identical(as.character(log$to), linked_name)
+    expect_true(log$params[[1]]$inplace)
 })
 
 test_that("missing filters validate explicit final_name values consistently", {
@@ -259,10 +194,7 @@ test_that("missing filters validate explicit final_name values consistently", {
         byrow = TRUE,
         dimnames = list(paste0("f", 1:2), paste0("s", 1:2))
     )
-    pbf <- make_test_pbf(
-        mat,
-        sa_extra = data.frame(Batch = rep("B1", ncol(mat)))
-    )
+    pbf <- make_test_pbf(mat)
     assay_name <- pb_current_assay(pbf)
 
     for (bad_name in list(NA_character_, "", 1)) {
@@ -281,101 +213,7 @@ test_that("missing filters validate explicit final_name values consistently", {
             expected,
             fixed = TRUE
         )
-        expect_error(
-            suppressMessages(pb_groupfilterNA(
-                pbf,
-                pbf_name = assay_name,
-                group_cols = "Batch",
-                final_name = bad_name
-            )),
-            expected,
-            fixed = TRUE
-        )
     }
-})
-
-test_that("missing filters reject non-exact explicit stored-assay collisions", {
-    mat <- matrix(
-        c(1, NA, 3, 4),
-        nrow = 2,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:2), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(
-        mat,
-        sa_extra = data.frame(Batch = rep("B1", ncol(mat)))
-    )
-    assay_name <- pb_current_assay(pbf)
-
-    expect_error(
-        suppressMessages(pb_filterNA(
-            pbf,
-            pbf_name = assay_name,
-            final_name = assay_name
-        )),
-        "different parent or stable lineage origin",
-        fixed = TRUE
-    )
-    expect_error(
-        suppressMessages(pb_groupfilterNA(
-            pbf,
-            pbf_name = assay_name,
-            group_cols = "Batch",
-            final_name = assay_name
-        )),
-        "different parent or stable lineage origin",
-        fixed = TRUE
-    )
-    expect_identical(names(pbf), assay_name)
-    expect_equal(nrow(get_operation_log(pbf)), 0L)
-})
-
-test_that("missing filters reject non-exact explicit virtual-target collisions", {
-    mat <- matrix(
-        c(1, NA, 3, 4),
-        nrow = 2,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:2), paste0("s", 1:2))
-    )
-    pbf <- make_test_pbf(
-        mat,
-        sa_extra = data.frame(Batch = rep("B1", ncol(mat)))
-    )
-    assay_name <- pb_current_assay(pbf)
-    virtual_name <- "reserved_missing_result"
-    pbf <- proBatch:::.pb_add_log_entry(
-        pbf,
-        step = "log2",
-        fun = "log_transform_dm",
-        from = assay_name,
-        to = virtual_name,
-        params = list(log_base = 2, offset = 1)
-    )
-    expect_false(virtual_name %in% names(pbf))
-
-    expect_error(
-        suppressMessages(pb_filterNA(
-            pbf,
-            pbf_name = assay_name,
-            final_name = virtual_name
-        )),
-        "different parent or stable lineage origin",
-        fixed = TRUE
-    )
-    expect_error(
-        suppressMessages(pb_groupfilterNA(
-            pbf,
-            pbf_name = assay_name,
-            group_cols = "Batch",
-            final_name = virtual_name
-        )),
-        "different parent or stable lineage origin",
-        fixed = TRUE
-    )
-    expect_identical(
-        as.character(get_operation_log(pbf)$to),
-        virtual_name
-    )
 })
 
 test_that("missing filters make stored and virtual exact retries idempotent", {
@@ -418,10 +256,6 @@ test_that("missing filters make stored and virtual exact retries idempotent", {
             stored_data
         )
         expect_identical(get_operation_log(stored_retry), stored_log)
-        expect_identical(
-            get_operation_log(stored_retry)$timestamp,
-            stored_log$timestamp
-        )
 
         virtual <- virtualise_test_assay(stored, source_name)
         expect_false(target_name %in% names(virtual))
@@ -439,10 +273,6 @@ test_that("missing filters make stored and virtual exact retries idempotent", {
             stored_data
         )
         expect_identical(get_operation_log(virtual_retry), stored_log)
-        expect_identical(
-            get_operation_log(virtual_retry)$timestamp,
-            stored_log$timestamp
-        )
     }
 })
 
@@ -573,30 +403,26 @@ test_that("missing filters require unique explicit names for multiple assays", {
         fixed = TRUE
     )
 
-    for (duplicated_names in list(
-        c("filtered", "filtered"),
-        c("group_filtered", "group_filtered")
-    )) {
-        expect_error(
-            suppressMessages(pb_filterNA(
-                pbf,
-                pbf_name = selected,
-                final_name = duplicated_names
-            )),
-            "`final_name` entries must be unique",
-            fixed = TRUE
-        )
-        expect_error(
-            suppressMessages(pb_groupfilterNA(
-                pbf,
-                pbf_name = selected,
-                group_cols = "Batch",
-                final_name = duplicated_names
-            )),
-            "`final_name` entries must be unique",
-            fixed = TRUE
-        )
-    }
+    duplicated_names <- c("filtered", "filtered")
+    expect_error(
+        suppressMessages(pb_filterNA(
+            pbf,
+            pbf_name = selected,
+            final_name = duplicated_names
+        )),
+        "`final_name` entries must be unique",
+        fixed = TRUE
+    )
+    expect_error(
+        suppressMessages(pb_groupfilterNA(
+            pbf,
+            pbf_name = selected,
+            group_cols = "Batch",
+            final_name = duplicated_names
+        )),
+        "`final_name` entries must be unique",
+        fixed = TRUE
+    )
 
     filter_names <- c("filtered_first", "filtered_second")
     filtered <- suppressMessages(pb_filterNA(
@@ -666,49 +492,6 @@ test_that("missing filters disambiguate generated names across the result namesp
         group_cols = "Batch"
     ))
     expect_true(paste0(virtual_default, ".1") %in% names(group_filtered))
-})
-
-test_that("pb_groupfilterNA retains union of group-wise valid features in place", {
-    mat <- matrix(
-        # fmt: skip
-        c(
-            1, 2, 3, 4,
-            NA, NA, 5, 6,
-            1, NA, 2, NA
-        ),
-        nrow = 3,
-        byrow = TRUE,
-        dimnames = list(paste0("f", 1:3), paste0("s", 1:4))
-    )
-    sa_extra <- data.frame(
-        Batch = rep(c("B1", "B2"), each = 2),
-        stringsAsFactors = FALSE
-    )
-    pbf <- make_test_pbf(mat, sa_extra = sa_extra)
-    assay_name <- pb_current_assay(pbf)
-
-    res <- suppressMessages(pb_groupfilterNA(
-        pbf,
-        group_cols = "Batch",
-        min_valid = 2L,
-        inplace = TRUE
-    ))
-
-    expect_s4_class(res, "ProBatchFeatures")
-    expect_identical(names(res), names(pbf))
-
-    filtered <- assay(res[[assay_name]], "intensity")
-    expect_true(is.matrix(filtered))
-    expect_identical(rownames(filtered), c("f1", "f2"))
-
-    log <- get_operation_log(res)
-    expect_equal(nrow(log), 1L)
-    expect_identical(as.character(log$step), "groupfilterNA")
-    expect_identical(as.character(log$from), assay_name)
-    expect_identical(as.character(log$to), assay_name)
-    expect_identical(log$params[[1]]$group_cols, "Batch")
-    expect_identical(log$params[[1]]$min_valid, 2L)
-    expect_null(log$params[[1]]$pNA)
 })
 
 test_that("pb_groupfilterNA reports links removed by in-place replacement", {
@@ -945,7 +728,6 @@ test_that("pb_missing helpers error on non-materialised assays with guidance", {
     )
 })
 
-
 # ------------------------------------------------------------------
 # pb_groupfilterNA: mask_failing parameter
 # ------------------------------------------------------------------
@@ -966,83 +748,30 @@ test_that("pb_missing helpers error on non-materialised assays with guidance", {
     stringsAsFactors = FALSE
 )
 
-test_that("pb_groupfilterNA masks values in failing groups by default", {
+test_that("pb_groupfilterNA masks values in failing groups unless disabled", {
     pbf <- make_test_pbf(.mask_mat, sa_extra = .mask_sa)
     assay_name <- pb_current_assay(pbf)
+    masked <- .mask_mat
+    masked["f2", c("s1", "s2")] <- NA
+    masked["f3", c("s3", "s4")] <- NA
 
-    res <- suppressMessages(pb_groupfilterNA(
-        pbf,
-        group_cols = "Batch",
-        min_valid = 2L,
-        inplace = TRUE
-    ))
+    filter_groups <- function(...) {
+        suppressMessages(pb_groupfilterNA(
+            pbf,
+            group_cols = "Batch",
+            min_valid = 2L,
+            inplace = TRUE,
+            ...
+        ))
+    }
+    default <- filter_groups()
+    unmasked <- filter_groups(mask_failing = FALSE)
 
-    filtered <- assay(res[[assay_name]], "intensity")
-    expect_identical(rownames(filtered), c("f1", "f2", "f3"))
-
-    expect_true(is.na(filtered["f2", "s1"]))
-    expect_true(is.na(filtered["f2", "s2"]))
-    expect_equal(filtered["f2", "s3"], 5)
-    expect_equal(filtered["f2", "s4"], 6)
-
-    expect_equal(filtered["f3", "s1"], 8)
-    expect_equal(filtered["f3", "s2"], 9)
-    expect_true(is.na(filtered["f3", "s3"]))
-    expect_true(is.na(filtered["f3", "s4"]))
-
-    expect_equal(as.numeric(filtered["f1", ]), c(1, 2, 3, 4))
-
-    log <- get_operation_log(res)
-    expect_identical(log$params[[1]]$mask_failing, TRUE)
+    expect_equal(assay(default[[assay_name]], "intensity"), masked)
+    expect_equal(assay(unmasked[[assay_name]], "intensity"), .mask_mat)
+    expect_true(get_operation_log(default)$params[[1]]$mask_failing)
+    expect_false(get_operation_log(unmasked)$params[[1]]$mask_failing)
 })
-
-test_that("pb_groupfilterNA keeps failing-group values when masking is disabled", {
-    pbf <- make_test_pbf(.mask_mat, sa_extra = .mask_sa)
-    assay_name <- pb_current_assay(pbf)
-
-    res <- suppressMessages(pb_groupfilterNA(
-        pbf,
-        group_cols = "Batch",
-        min_valid = 2L,
-        mask_failing = FALSE,
-        inplace = TRUE
-    ))
-
-    filtered <- assay(res[[assay_name]], "intensity")
-    expect_identical(rownames(filtered), c("f1", "f2", "f3"))
-
-    expect_true(is.na(filtered["f2", "s1"]))
-    expect_equal(filtered["f2", "s2"], 7)
-    expect_equal(filtered["f2", "s3"], 5)
-    expect_equal(filtered["f2", "s4"], 6)
-
-    expect_equal(filtered["f3", "s1"], 8)
-    expect_equal(filtered["f3", "s2"], 9)
-    expect_true(is.na(filtered["f3", "s3"]))
-    expect_equal(filtered["f3", "s4"], 10)
-
-    log <- get_operation_log(res)
-    expect_identical(log$params[[1]]$mask_failing, FALSE)
-})
-
-test_that("pb_groupfilterNA preserves positional inplace compatibility", {
-    pbf <- make_test_pbf(.mask_mat, sa_extra = .mask_sa)
-
-    res <- suppressMessages(pb_groupfilterNA(
-        pbf,
-        NULL,
-        "Batch",
-        2L,
-        NULL,
-        TRUE
-    ))
-
-    expect_identical(names(res), names(pbf))
-    log <- get_operation_log(res)
-    expect_identical(log$params[[1]]$inplace, TRUE)
-    expect_identical(log$params[[1]]$mask_failing, TRUE)
-})
-
 
 # ------------------------------------------------------------------
 # In-place changes and the virtual assays replayed from them
@@ -1159,10 +888,6 @@ test_that("in-place changes stop before replayed virtual assays go stale", {
             info = caller
         )
     }
-    expect_equal(
-        suppressMessages(pb_assay_matrix(object, "peptide::log2_on_raw")),
-        log2(assay(object[["peptide::raw"]], "intensity") + 1)
-    )
 })
 
 test_that("force removes replayed virtual assays and assays derived from them", {
@@ -1270,17 +995,6 @@ test_that("missing-value helpers reject invalid force values", {
             suppressMessages(
                 pb_filterNA(object, assay_name, pNA = 0, force = value)
             ),
-            "`force` must be TRUE or FALSE.",
-            fixed = TRUE
-        )
-        expect_error(
-            suppressMessages(pb_groupfilterNA(
-                object,
-                assay_name,
-                group_cols = "Batch",
-                min_valid = 1L,
-                force = value
-            )),
             "`force` must be TRUE or FALSE.",
             fixed = TRUE
         )

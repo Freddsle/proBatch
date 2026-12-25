@@ -62,7 +62,7 @@ test_that("matrix_conversion_to_long", {
     )
     expect_equal(nrow(proteome_long), ncol(peptide_matrix) * 2)
 
-    setequal(
+    expect_setequal(
         colnames(proteome_long),
         c(
             colnames(example_sample_annotation),

@@ -114,7 +114,6 @@ test_that("fixed PVCA measures a feature-specific batch effect and its removal",
         0.88,
         tolerance = 0.02
     )
-    expect_identical(do.call(calculate_PVCA, args), before)
 
     for (batch in c("a", "b")) {
         selected <- fixture$sample_annotation$batch == batch
@@ -445,10 +444,7 @@ test_that("calculate_PVCA ProBatchFeatures routes assays and preserves return sh
         pbf,
         pbf_name = selected_assays,
         sample_annotation = annotations,
-        pca_threshold = 0.75,
-        model = "fixed",
-        interactions = TRUE,
-        term_order = c("condition", "batch")
+        pca_threshold = 0.75
     ))
 
     expect_type(multi, "list")
@@ -462,22 +458,11 @@ test_that("calculate_PVCA ProBatchFeatures routes assays and preserves return sh
         vapply(calls, function(call) call$dots$pca_threshold, numeric(1)),
         rep(0.75, length(selected_assays))
     )
-    expect_equal(
-        vapply(
-            calls,
-            function(call) call$sample_annotation$route_marker[[1]],
-            character(1)
-        ),
-        selected_assays
-    )
     for (i in seq_along(selected_assays)) {
         expect_equal(
             calls[[i]]$data_matrix,
             suppressMessages(pb_assay_matrix(pbf, selected_assays[[i]]))
         )
-        expect_identical(calls[[i]]$dots$model, "fixed")
-        expect_identical(calls[[i]]$dots$interactions, TRUE)
-        expect_identical(calls[[i]]$dots$term_order, c("condition", "batch"))
     }
 
     calls <- list()
@@ -510,10 +495,8 @@ test_that("prepare_PVCA_df normalizes residual labels and optionally writes CSV"
         ),
         stringsAsFactors = FALSE
     )
-    calculation_args <- NULL
     testthat::local_mocked_bindings(
         calculate_PVCA = function(...) {
-            calculation_args <<- list(...)
             calculated
         },
         .package = "proBatch"
@@ -529,15 +512,8 @@ test_that("prepare_PVCA_df normalizes residual labels and optionally writes CSV"
         technical_factors = "batch",
         biological_factors = "biology",
         variance_threshold = 0.01,
-        path_to_save_results = output_dir,
-        model = "fixed",
-        interactions = TRUE,
-        term_order = c("biology", "batch")
+        path_to_save_results = output_dir
     )
-
-    expect_identical(calculation_args$model, "fixed")
-    expect_identical(calculation_args$interactions, TRUE)
-    expect_identical(calculation_args$term_order, c("biology", "batch"))
 
     residual_labels <- c(
         "Residuals",

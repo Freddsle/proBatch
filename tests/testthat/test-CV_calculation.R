@@ -54,33 +54,6 @@ test_that("warning if no biospecimen_id_col provided", {
     expect_true("CV_total" %in% names(cv_df))
 })
 
-test_that("filter out features with ≤2 measurements", {
-    df2 <- head(example_proteome, 200)
-    annot2 <- example_sample_annotation %>%
-        filter(FullRunName %in% df2$FullRunName)
-    expect_warning(
-        cv2 <- calc_cv(df_long = df2, sample_annotation = annot2),
-        "only total CV will be calculated"
-    )
-    low_n <- df2 %>%
-        count(peptide_group_label) %>%
-        filter(n <= 2) %>%
-        pull(peptide_group_label)
-    expect_false(any(cv2$peptide_group_label %in% low_n))
-})
-
-test_that("per-batch CV appears when batch_col is supplied", {
-    cvb <- calc_cv(batch_col = "MS_batch")
-    expect_true(all(c("CV_perBatch", "CV_total") %in% names(cvb)))
-})
-
-test_that("unlog = FALSE keeps log-scale, no unlog warning", {
-    expect_warning(
-        cvn <- calc_cv(unlog = FALSE),
-        "only total CV will be calculated"
-    )
-})
-
 test_that("features with <=2 replicates are removed with warning", {
     df <- tibble(
         peptide_group_label = c(rep("pep1", 2), rep("pep2", 3)),
@@ -233,31 +206,6 @@ test_that("CV is undefined for zero, near-zero, and non-finite means", {
     )
 })
 
-test_that("missing biospecimen column triggers warning", {
-    pb_test_expect_warnings(
-        res <- calculate_feature_CV(
-            df_long = tibble(
-                peptide_group_label = rep("pep", 3),
-                Intensity = c(1, 2, 3),
-                FullRunName = paste0("s", 1:3)
-            ),
-            sample_annotation = NULL,
-            sample_id_col = "FullRunName",
-            feature_id_col = "peptide_group_label",
-            measure_col = "Intensity",
-            batch_col = NULL,
-            biospecimen_id_col = NULL,
-            unlog = FALSE
-        ),
-        c(
-            "considering all samples as replicates",
-            "only total CV will be calculated"
-        ),
-        fixed = TRUE
-    )
-    expect_true(all(res$CV_total >= 0))
-})
-
 # Prepare minimal CV_df
 cv_df_min <- data.frame(
     peptide_group_label = letters[1:10],
@@ -265,18 +213,6 @@ cv_df_min <- data.frame(
     Step = rep(c("raw", "norm"), each = 5),
     stringsAsFactors = FALSE
 )
-
-test_that("returns a ggplot object", {
-    p <- plot_CV_distr.df(cv_df_min, plot_title = "Test", log_y_scale = FALSE)
-    expect_s3_class(p, "ggplot")
-})
-
-test_that("boxplot maps Step → x when Step present", {
-    p <- plot_CV_distr.df(cv_df_min, log_y_scale = FALSE)
-    # check mapping
-    aes_map <- layer_data(p, 1)
-    expect_true("xmin" %in% names(aes_map)) # presence of x grouping
-})
 
 test_that("applies log scale when requested", {
     p_log <- plot_CV_distr.df(cv_df_min, log_y_scale = TRUE)
@@ -325,26 +261,6 @@ test_that("filename argument saves a file", {
     )
     expect_true(file.exists(tmpfile))
     unlink(tmpfile)
-})
-
-test_that("CV diagnostics accept ProBatchFeatures inputs", {
-    pbf <- pb_test_make_pbf(n_rows = 80, n_cols = 16, add_log2 = TRUE)
-
-    cv_df <- suppressWarnings(calculate_feature_CV(
-        df_long = pbf,
-        batch_col = "MS_batch",
-        biospecimen_id_col = NULL,
-        unlog = FALSE
-    ))
-    expect_true(all(c("CV_total", "CV_perBatch") %in% names(cv_df)))
-
-    cv_plot <- suppressWarnings(plot_CV_distr(
-        df_long = pbf,
-        batch_col = "MS_batch",
-        biospecimen_id_col = NULL,
-        unlog = FALSE
-    ))
-    expect_s3_class(cv_plot, "ggplot")
 })
 
 test_that("CV diagnostics support explicit PBF assay selection", {

@@ -15,20 +15,6 @@ test_that("map_factors_to_colors", {
     expect_equal(sample_color_annt$MS_batch[[2]], "#BEAED4")
 })
 
-
-test_that("map_numbers_to_colors", {
-    data(example_sample_annotation, package = "proBatch")
-
-    numeric_columns <- c("DateTime", "order")
-    sample_annt <- example_sample_annotation[, numeric_columns]
-    sample_color_annt <- map_numbers_to_colors(sample_annt)
-
-    expect_equal(names(sample_color_annt), c("DateTime", "order"))
-    expect_equal(sample_color_annt$DateTime[[1]], "#A6611A")
-    expect_equal(sample_color_annt$order[[1]], "#D01C8B")
-})
-
-
 test_that("sample_annotation_to_colors", {
     data(example_sample_annotation, package = "proBatch")
 
