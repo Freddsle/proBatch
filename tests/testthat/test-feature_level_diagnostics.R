@@ -353,13 +353,13 @@ test_that("fitting diagnostics accept ProBatchFeatures inputs", {
     matrix_small <- fixture$matrix_small
     sample_ann <- fixture$sample_ann
 
-    expect_warning(
+    pb_test_expect_warnings(
         fit_df <- adjust_batch_trend_df(
             pbf,
             sample_annotation = sample_ann,
             span = 0.7
         ),
-        "`qual_col` is NULL, setting `no_fit_imputed = FALSE` so imputed flags are ignored."
+        c("`qual_col` is NULL", "enough points to fit for feature .+ in batch")
     )
     expect_s3_class(fit_df, "data.frame")
 

@@ -585,12 +585,18 @@ adjust_batch_trend_df <- function(
         nest(data = -all_of(group_vars)) %>%
         mutate(
             fit = pmap(
-                list(data = .data$data),
-                function(data) {
+                list(
+                    .data$data,
+                    .data[[feature_id_col]],
+                    if (is.null(batch_col)) NA else .data[[batch_col]]
+                ),
+                function(data, feature_id, batch_id) {
                     fit_nonlinear(
                         df_feature_batch = data,
                         measure_col = measure_col,
                         order_col = order_col,
+                        feature_id = feature_id,
+                        batch_id = batch_id,
                         fit_func = fit_func,
                         no_fit_imputed = no_fit_imputed,
                         qual_col = qual_col,
