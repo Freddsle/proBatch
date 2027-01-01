@@ -101,22 +101,18 @@ NULL
 .pb_apply_missing_qf_step <- function(
     object,
     assays,
-    fun,
     step,
     params,
-    force,
-    fun_name = step
+    force
 ) {
     guarded <- .pb_guard_inplace(object, assays, force, paste0("pb_", step))
     object <- guarded$object
     for (nm in guarded$assays) {
-        prior <- object
-        object <- do.call(fun, c(list(object, i = nm), params))
-        object <- .as_ProBatchFeatures(object, from = prior)
+        object[[nm]] <- do.call(step, c(list(object[[nm]]), params))
         object <- .pb_add_log_entry(
             object,
             step = step,
-            fun = fun_name,
+            fun = step,
             from = nm,
             to = nm,
             params = params
@@ -210,7 +206,6 @@ pb_zeroIsNA <- function(object, pbf_name = names(object), ..., force = FALSE) {
     .pb_apply_missing_qf_step(
         object = object,
         assays = assays,
-        fun = zeroIsNA,
         step = "zeroIsNA",
         params = params,
         force = force
@@ -226,7 +221,6 @@ pb_infIsNA <- function(object, pbf_name = names(object), ..., force = FALSE) {
     .pb_apply_missing_qf_step(
         object = object,
         assays = assays,
-        fun = infIsNA,
         step = "infIsNA",
         params = params,
         force = force
@@ -254,15 +248,13 @@ pb_nNA <- function(object, pbf_name = names(object), ...) {
     res
 }
 
-.pb_filterNA_matrix <- function(data_matrix, ...) {
+# Apply the QFeatures function named `fun` to a matrix.
+.pb_missing_step_matrix <- function(data_matrix, fun, ...) {
     input <- SummarizedExperiment::SummarizedExperiment(
         assays = list(intensity = data_matrix)
     )
-    filtered <- do.call(
-        filterNA,
-        c(list(input), list(...))
-    )
-    SummarizedExperiment::assay(filtered, "intensity")
+    changed <- do.call(fun, list(input, ...))
+    SummarizedExperiment::assay(changed, "intensity")
 }
 
 .pb_groupfilterNA_matrix <- function(
@@ -342,11 +334,8 @@ pb_filterNA <- function(
         message("Processing assay:", nm)
         message("  Features before filtering:\t", length(object[[nm]]))
         # QFeatures filters by subsetting; log this as filterNA, not a subset.
-        filtered_obj <- .as_ProBatchFeatures(
-            .pb_without_subset_records(
-                do.call(filterNA, c(list(object, i = nm), params))
-            ),
-            from = object
+        filtered_obj <- .pb_without_subset_records(
+            do.call(filterNA, c(list(object, i = nm), params))
         )
         if (inplace) {
             object <- filtered_obj
@@ -366,9 +355,7 @@ pb_filterNA <- function(
                 params = log_params
             )
             if (!identical(retry_status, "stored_idempotent")) {
-                prior <- object
-                object <- addAssay(object, filtered, name = new_nm)
-                object <- .as_ProBatchFeatures(object, from = prior)
+                object[[new_nm]] <- filtered
             }
             to_nm <- new_nm
             message("  Features after filtering:\t", length(object[[new_nm]]))
@@ -638,9 +625,7 @@ pb_groupfilterNA <- function(
         )
 
         if (inplace) {
-            prior <- object
             object[[nm]] <- filtered_se
-            object <- .as_ProBatchFeatures(object, from = prior)
             to_nm <- nm
             message("  Features after filtering:\t", features_after)
         } else {
@@ -655,9 +640,7 @@ pb_groupfilterNA <- function(
                 params = log_params
             )
             if (!identical(retry_status, "stored_idempotent")) {
-                prior <- object
-                object <- addAssay(object, filtered_se, name = new_nm)
-                object <- .as_ProBatchFeatures(object, from = prior)
+                object[[new_nm]] <- filtered_se
             }
             to_nm <- new_nm
             message("  Features after filtering:\t", features_after)

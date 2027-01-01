@@ -11,6 +11,11 @@
 #' step/pipeline without storing. Use pb_transform() to build pipelines and
 #' optionally store the final assay.
 #'
+#' Each assay keeps its own copy of the sample annotation, but a column removed
+#' from \code{colData(object)} does not return when a proBatch function or
+#' \code{object[[assay]] <- value} adds or replaces an assay.
+#'
+#' @aliases [[<-,ProBatchFeatures,ANY,ANY,ANY-method
 #' @slot chain character() ordered list of steps (e.g.,
 #'   c("log","medianNorm","combat")).
 #' @slot oplog S4Vectors::DataFrame with columns:
@@ -194,26 +199,26 @@ pb_step_target_name <- function(from, step, new_level = NULL) {
     HDF5Array::writeHDF5Array(m, filepath = hdf5_path)
 }
 
-# Harmonize/validate colData before addAssay
-.pb_harmonize_colData <- function(object, se, from_assay) {
+# Harmonize/validate colData before the assay is stored. The assay can have
+# fewer samples than the object, unless `all_samples` is TRUE.
+.pb_harmonize_colData <- function(object, se, from_assay, all_samples = FALSE) {
     obj_cd <- DataFrame(colData(object))
     se_cd <- DataFrame(colData(se))
 
-    samp_obj <- rownames(obj_cd)
-    samp_se <- rownames(se_cd)
-
-    if (!setequal(samp_obj, samp_se)) {
+    unknown <- setdiff(rownames(se_cd), rownames(obj_cd))
+    lacking <- setdiff(rownames(obj_cd), rownames(se_cd))
+    if (length(unknown) || (all_samples && length(lacking))) {
         stop(
             "Sample sets differ between object and incoming assay. ",
             "Missing in object: ",
-            paste(setdiff(samp_se, samp_obj), collapse = ", "),
+            paste(unknown, collapse = ", "),
             "; missing in assay: ",
-            paste(setdiff(samp_obj, samp_se), collapse = ", ")
+            paste(lacking, collapse = ", ")
         )
     }
 
     # Align order
-    obj_cd <- obj_cd[samp_se, , drop = FALSE]
+    obj_cd <- obj_cd[rownames(se_cd), , drop = FALSE]
 
     # Compare overlapping columns value-wise
     common_cols <- intersect(colnames(obj_cd), colnames(se_cd))
@@ -385,13 +390,14 @@ ProBatchFeatures <- function(
                 "sample_id_col"
             )
             rownames(sa) <- rn
-        } else if (is.null(rownames(sa))) {
+        } else if (is.null(rownames(sample_annotation))) {
             stop(
                 "Provide rownames(sample_annotation) or a valid sample_id_col."
             )
         } else {
+            # as.data.frame() makes repeated row names of a DataFrame unique
             rownames(sa) <- .pb_validate_identifiers(
-                rownames(sa),
+                rownames(sample_annotation),
                 "`sample_annotation` row names"
             )
         }
@@ -561,32 +567,9 @@ as_ProBatchFeatures <- function(
 
     cd <- DataFrame(SummarizedExperiment::colData(qf))
 
-    # Ensure colData rownames exist and are consistent with first assay
-    if (
-        (is.null(rownames(cd)) ||
-            anyNA(rownames(cd)) ||
-            any(!nzchar(rownames(cd)))) &&
-            length(qf)
-    ) {
-        first_se <- qf[[1L]]
-        if (is(first_se, "SummarizedExperiment")) {
-            cn <- colnames(first_se)
-            if (length(cn) != nrow(cd)) {
-                stop(
-                    "colData had invalid/missing rownames and its number of rows (",
-                    nrow(cd),
-                    ") does not match the number of samples in the first assay (",
-                    length(cn),
-                    ").",
-                    call. = FALSE
-                )
-            }
-            rownames(cd) <- cn
-        }
-    }
+    .pb_validate_identifiers(rownames(cd), "`colData(object)` row names")
 
     # Sample ID column handling
-    final_sample_id <- NULL
     if (!is.null(sample_id_name) && nzchar(sample_id_name)) {
         final_sample_id <- as.character(sample_id_name)
         if (!final_sample_id %in% colnames(cd)) {
@@ -595,17 +578,11 @@ as_ProBatchFeatures <- function(
                 final_sample_id,
                 "' not found in colData; initializing with rownames."
             )
-            if (is.null(rownames(cd))) {
-                stop(
-                    "Cannot initialise sample_id_name without colData rownames.",
-                    call. = FALSE
-                )
-            }
             cd[[final_sample_id]] <- rownames(cd)
         }
     } else if ("sample_id" %in% colnames(cd)) {
         final_sample_id <- "sample_id"
-    } else if (!is.null(rownames(cd))) {
+    } else {
         final_sample_id <- "sample_id"
         message(
             "sample_id_name not provided; creating 'sample_id' column from colData rownames."
@@ -613,9 +590,7 @@ as_ProBatchFeatures <- function(
         cd[[final_sample_id]] <- rownames(cd)
     }
 
-    if (!is.null(final_sample_id)) {
-        cd[[final_sample_id]] <- as.character(cd[[final_sample_id]])
-    }
+    cd[[final_sample_id]] <- as.character(cd[[final_sample_id]])
 
     colData(qf) <- cd
 
@@ -627,7 +602,8 @@ as_ProBatchFeatures <- function(
         }
 
         assay_name <- if (length(nm) >= idx) nm[[idx]] else paste0("assay", idx)
-        se <- .pb_harmonize_colData(qf, se, from_assay = assay_name)
+        # A sample missing from one assay may be a mistyped name
+        se <- .pb_harmonize_colData(qf, se, assay_name, all_samples = TRUE)
 
         if (length(assays(se)) == 1L) {
             cur <- assayNames(se)
@@ -1149,23 +1125,26 @@ pb_current_assay <- function(object) {
     fun_name,
     params,
     pkg = "proBatch",
-    sample_annotation = NULL
+    sample_annotation = NULL,
+    in_place = FALSE
 ) {
     step <- as.character(step)
     fun_name <- as.character(fun_name)
     pkg <- as.character(pkg)
     params <- params %||% list()
 
+    # pb_zeroIsNA() and pb_infIsNA() only work in place. An assay derived with
+    # such a step was made by a function of the user.
     if (
         identical(pkg, "proBatch") &&
-            identical(step, "filterNA") &&
-            identical(fun_name, "filterNA")
+            step %in% c("filterNA", if (in_place) c("zeroIsNA", "infIsNA")) &&
+            identical(fun_name, step)
     ) {
         replay_params <- params
         replay_params$inplace <- NULL
         return(do.call(
-            .pb_filterNA_matrix,
-            c(list(data_matrix = base_matrix), replay_params)
+            .pb_missing_step_matrix,
+            c(list(data_matrix = base_matrix, fun = step), replay_params)
         ))
     }
     if (
@@ -1333,7 +1312,8 @@ pb_current_assay <- function(object) {
             log$fun[[row]],
             log$params[[row]],
             pkg = log$pkg[[row]],
-            sample_annotation = col_data
+            sample_annotation = col_data,
+            in_place = row != idx
         )
     }
     list(matrix = matrix, colData = col_data, stored = FALSE)
@@ -1411,11 +1391,8 @@ pb_current_assay <- function(object) {
 
         if (!is.null(cd) && !is.null(sample_ids)) {
             cd <- as.data.frame(cd)
-            sample_id_col <- params[["sample_id_col"]]
-            formal_id_col <- fun_formals[["sample_id_col"]]
-            if (is.null(sample_id_col) && .pb_is_string(formal_id_col)) {
-                sample_id_col <- formal_id_col
-            }
+            sample_id_col <- params[["sample_id_col"]] %||%
+                Find(.pb_is_string, fun_formals["sample_id_col"])
             cd <- .align_sample_annotation(
                 cd,
                 sample_ids = sample_ids,
@@ -1651,7 +1628,7 @@ pb_as_wide <- function(
     se <- .pb_harmonize_colData(object, se, from_assay = from)
 
     # Add assay
-    object <- addAssay(object, se, name = to)
+    object[[to]] <- se
 
     # Best-effort 1:1 link only for unique feature rownames.
     # Duplicate rownames can trigger addAssayLinkOneToOne() failures.
@@ -1879,7 +1856,7 @@ pb_as_wide <- function(
         return(invisible(NULL))
     }
     .pb_assay_parts(final_name, strict = TRUE)
-    if (identical(final_name, from)) {
+    if (isTRUE(final_name == from)) {
         stop(
             "`final_name` conflicts with the source assay '",
             from,
@@ -2274,7 +2251,7 @@ pb_aggregate_level <- function(
     if (identical(retry_status, "stored_idempotent")) {
         return(object)
     }
-    object <- addAssay(object, aggregated, name = to)
+    object[[to]] <- aggregated
     object <- addAssayLink(
         object,
         from = from,
@@ -2550,7 +2527,7 @@ pb_add_level <- function(
     }
 
     # ----- Add assay -----
-    object <- addAssay(object, se_new, name = to)
+    object[[to]] <- se_new
 
     # ----- Linking logic -----
     if (one_to_one) {
@@ -2608,6 +2585,22 @@ pb_add_level <- function(
     # "first": strictly first exact candidate; no splitting fallback
     exact[1L]
 }
+
+# QFeatures copies the sample annotation of an added or replaced assay into
+# colData(object). Leave out the columns that were removed there.
+setReplaceMethod(
+    "[[",
+    c("ProBatchFeatures", "ANY", "ANY"),
+    function(x, i, j, ..., value) {
+        copies <- lapply(MultiAssayExperiment::experiments(x), function(assay) {
+            if (is(assay, "SummarizedExperiment")) names(colData(assay))
+        })
+        removed <- setdiff(unlist(copies), names(colData(x)))
+        x <- callNextMethod()
+        colData(x) <- colData(x)[!names(colData(x)) %in% removed]
+        x
+    }
+)
 
 # ---------------------------
 # Preserve subclass on subsetting
@@ -2669,7 +2662,8 @@ pb_add_level <- function(
 
 .pb_subset_by_with_dots <- function(x, y, ...) {
     out <- callNextMethod()
-    .pb_record_subsets(x, out)
+    # subsetByRow() keeps links to removed features; `[` drops them
+    .pb_record_subsets(x, out[])
 }
 
 #' Subset `ProBatchFeatures` objects and record the change

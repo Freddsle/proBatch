@@ -68,6 +68,19 @@ test_that("pb_zeroIsNA and pb_infIsNA replace values in place and log the step",
         expect_identical(as.character(log$from), assay_name)
         expect_identical(as.character(log$to), assay_name)
         expect_identical(log$params[[1]], list())
+
+        derived <- "feature::copy_on_raw"
+        pbf <- pb_transform(pbf, assay_name, "copy", funs = list("identity"))
+        pbf <- virtualise_test_assay(case$run(pbf, derived), assay_name)
+        expect_identical(pb_assay_matrix(pbf, derived), mat)
+
+        # not used for a function of the user with the same step name
+        own <- pb_transform(result, assay_name, case$step, funs = list(exp))
+        own <- virtualise_test_assay(own, assay_name)
+        expect_error(
+            pb_assay_matrix(own, paste0("feature::", case$step, "_on_raw")),
+            "inherited method"
+        )
     }
 })
 

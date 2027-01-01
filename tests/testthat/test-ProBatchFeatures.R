@@ -523,6 +523,7 @@ test_that("feature names and subsetBy methods keep the class and record", {
 
     for (index in seq_along(results)) {
         expect_s4_class(results[[index]], "ProBatchFeatures")
+        expect_true(validObject(results[[index]]))
         expect_identical(
             subset_records(results[[index]], object),
             paste(names(object), expected[[index]]),
@@ -572,6 +573,7 @@ test_that("replay applies recorded subsets in their order", {
         changed <- subset_assay(changed, 2:1, 2:1)
     }
     expect_length(subset_records(changed, object), 8L)
+    expect_true(validObject(changed))
 
     virtual <- suppressMessages(suppressWarnings(
         changed[,, "feature::raw", drop = FALSE]
@@ -586,6 +588,76 @@ test_that("replay applies recorded subsets in their order", {
     )
     expect_identical(get_chain(virtual, assay = stored), "log2")
 })
+
+test_that("results of an assay with fewer samples than the object are stored", {
+    source <- "feature::log2_on_raw"
+    kept <- c("S3", "S1")
+    object <- MultiAssayExperiment::subsetByColumn(
+        make_subset_pbf(),
+        setNames(list(kept), source)
+    )
+    unstored <- suppressMessages(suppressWarnings(
+        object[,, "feature::raw", drop = FALSE]
+    ))
+
+    for (from in list(object, unstored)) {
+        stored <- pb_transform(from, from = source, steps = "medianNorm")
+        result <- stored[["feature::medianNorm_on_log2_on_raw"]]
+        expect_identical(
+            SummarizedExperiment::assay(result, "intensity"),
+            suppressMessages(pb_eval(from, source, "medianNorm"))
+        )
+        expect_identical(result$Sample, kept)
+        expect_identical(colData(stored), colData(object))
+    }
+    values <- pb_assay_matrix(object, source)
+    added <- pb_add_level(object, source, values, to_level = "copy")
+    expect_identical(colnames(added[["copy::log2_on_raw"]]), kept)
+
+    # samples without annotation and incomplete imported assays still stop
+    renamed <- MultiAssayExperiment::renamePrimary(object, paste0("X", 1:6))
+    expect_error(
+        pb_transform(renamed, from = source, steps = "medianNorm"),
+        "Sample sets differ"
+    )
+    expect_error(
+        suppressMessages(as_ProBatchFeatures(object)),
+        "Sample sets differ"
+    )
+})
+
+test_that("a column removed from colData stays removed when assays are stored", {
+    source <- "feature::log2_on_raw"
+    object <- make_subset_pbf()
+    object[[source]]$Batch <- rep(1:2, 3)
+    expect_identical(object$Batch, rep(1:2, 3))
+    object$Batch <- NULL
+    annotation <- colData(object)
+    values <- pb_assay_matrix(object, source)
+    proteins <- `rownames<-`(values[1:2, ], c("P1", "P2"))
+    mapping <- data.frame(from = rownames(values), to = c("P1", "P2"))
+
+    # each call stores another assay or replaces the source
+    rowData(object[[source]])$protein <- mapping$to
+    object <- pb_transform(object, source, "medianNorm")
+    object <- pb_add_level(
+        object,
+        source,
+        proteins,
+        to_level = "protein",
+        mapping_df = mapping,
+        from_id = "from",
+        to_id = "to"
+    )
+    object <- pb_aggregate_level(object, source, "protein", new_level = "sum")
+    object <- pb_filterNA(object, source)
+    object <- pb_groupfilterNA(object, source, group_cols = "Group")
+    object <- pb_zeroIsNA(object, source)
+
+    expect_length(object, 7L)
+    expect_identical(colData(object), annotation)
+})
+
 test_that("pb_subset_samples stops before replayed virtual assays go stale", {
     object <- make_subset_pbf(store_log2 = FALSE)
     object <- pb_transform(
@@ -1988,6 +2060,37 @@ test_that("as_ProBatchFeatures wraps single-assay QFeatures with renaming", {
     )
 })
 
+test_that("a sample listed twice in the annotation is refused", {
+    values <- pb_assay_matrix(make_subset_pbf(), "feature::raw")
+    annotation <- S4Vectors::DataFrame(
+        Batch = 1:7,
+        row.names = c(colnames(values), "S1")
+    )
+    experiment <- SummarizedExperiment::SummarizedExperiment(
+        list(intensity = values)
+    )
+
+    expect_error(
+        as_ProBatchFeatures(QFeatures::QFeatures(
+            list(`feature::raw` = experiment),
+            colData = annotation
+        )),
+        "`colData(object)` row names must not contain duplicate identifiers: S1",
+        fixed = TRUE
+    )
+    expect_error(
+        ProBatchFeatures(values, annotation, sample_id_col = NULL),
+        "`sample_annotation` row names must not contain duplicate identifiers",
+        fixed = TRUE
+    )
+    rownames(annotation) <- NULL
+    expect_error(
+        ProBatchFeatures(values, annotation, sample_id_col = NULL),
+        "Provide rownames(sample_annotation) or a valid sample_id_col",
+        fixed = TRUE
+    )
+})
+
 test_that("pb_step_target_name follows the existing pipeline naming rules", {
     expect_identical(
         pb_step_target_name("feature::raw", "log2"),
@@ -2217,15 +2320,29 @@ test_that("pb_transform validates explicit final assay names", {
         "must use the '<level>::<pipeline>' form",
         fixed = TRUE
     )
-    expect_error(
-        pb_transform(
-            pbf,
-            from = "PGs::raw",
-            steps = "log2",
-            final_name = "PGs::raw"
-        ),
-        "`final_name` conflicts with the source assay",
-        fixed = TRUE
+    for (final_name in list("PGs::raw", c(name = "PGs::raw"))) {
+        expect_error(
+            pb_transform(
+                pbf,
+                from = "PGs::raw",
+                steps = "log2",
+                final_name = final_name
+            ),
+            "`final_name` conflicts with the source assay",
+            fixed = TRUE
+        )
+    }
+})
+
+test_that("a step can have sample_id_col without a default", {
+    object <- make_subset_pbf()
+    shift <- function(data_matrix, sample_annotation, sample_id_col) {
+        data_matrix + nrow(sample_annotation)
+    }
+
+    expect_identical(
+        pb_eval(object, "feature::raw", "shift", funs = list(shift)),
+        pb_assay_matrix(object, "feature::raw") + 6
     )
 })
 
