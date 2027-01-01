@@ -1013,8 +1013,7 @@ plot_single_feature(
 )
 ```
 
-ComBat fixed the discrete batch effects and also made the distributions
-between batches similar to one another.
+After ComBat correction, the intensity distributions are similar across batches.
 
 #### limma `removeBatchEffect()`
 
