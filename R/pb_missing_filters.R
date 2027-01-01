@@ -130,9 +130,7 @@ NULL
 # derived from them. Returns the object, the remaining `assays`, and the
 # removed names.
 .pb_guard_inplace <- function(object, assays, force, caller, inplace = TRUE) {
-    if (!is.logical(force) || length(force) != 1L || is.na(force)) {
-        stop("`force` must be TRUE or FALSE.", call. = FALSE)
-    }
+    .pb_validate_flag(force, "force")
     removed <- character()
     if (inplace) {
         dependents <- .pb_inplace_dependents(object, assays)

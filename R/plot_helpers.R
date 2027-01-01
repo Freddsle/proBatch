@@ -492,20 +492,8 @@
         return_gridExtra = return_gridExtra,
         return_subplots = return_subplots
     )
-    invalid_logical <- vapply(
-        logical_args,
-        function(value) {
-            !is.logical(value) || length(value) != 1L || is.na(value)
-        },
-        logical(1)
-    )
-    if (any(invalid_logical)) {
-        stop(
-            "`",
-            names(logical_args)[which(invalid_logical)[1L]],
-            "` must be TRUE or FALSE.",
-            call. = FALSE
-        )
+    for (argument in names(logical_args)) {
+        .pb_validate_flag(logical_args[[argument]], argument)
     }
 
     if (

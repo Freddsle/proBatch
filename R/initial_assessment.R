@@ -26,17 +26,6 @@
     gg + theme_dark(base_size = base_size)
 }
 
-.pb_validate_label_samples <- function(label_samples) {
-    if (
-        !is.logical(label_samples) ||
-            length(label_samples) != 1L ||
-            is.na(label_samples)
-    ) {
-        stop("`label_samples` must be TRUE or FALSE.", call. = FALSE)
-    }
-    invisible(label_samples)
-}
-
 .pb_finalize_initial_assessment_plot <- function(
     gg,
     order_values,
@@ -193,7 +182,7 @@ plot_sample_mean.default <- function(
     ...
 ) {
     data_matrix <- x
-    .pb_validate_label_samples(label_samples)
+    .pb_validate_flag(label_samples, "label_samples")
     if (is.null(sample_annotation)) {
         stop("`sample_annotation` must be provided.")
     }
@@ -338,7 +327,7 @@ plot_boxplot.default <- function(
     ...
 ) {
     df_long <- x
-    .pb_validate_label_samples(label_samples)
+    .pb_validate_flag(label_samples, "label_samples")
     if (is.null(sample_annotation)) {
         stop("`sample_annotation` must be provided.")
     }
@@ -488,7 +477,7 @@ plot_sample_mean.ProBatchFeatures <- function(
     ...
 ) {
     object <- x # Use 'x' as per convention
-    .pb_validate_label_samples(label_samples)
+    .pb_validate_flag(label_samples, "label_samples")
 
     assay_name <-
         .pb_resolve_assay_for_input(object = object, pbf_name = pbf_name)
@@ -536,7 +525,7 @@ plot_boxplot.ProBatchFeatures <- function(
     if (is.null(sample_id_col)) {
         stop("`sample_id_col` must be provided.")
     }
-    .pb_validate_label_samples(label_samples)
+    .pb_validate_flag(label_samples, "label_samples")
     prep <- .pb_prepare_multi_assay(
         object = object,
         pbf_name = pbf_name,

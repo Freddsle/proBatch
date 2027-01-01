@@ -3107,7 +3107,7 @@ plot_TSNE.default <- function(
         inclusive = FALSE
     )
     random_seed <- .pb_validate_embedding_seed(random_seed, "random_seed")
-    use_plotlyrender <- .pb_validate_embedding_flag(
+    use_plotlyrender <- .pb_validate_flag(
         use_plotlyrender,
         "use_plotlyrender"
     )
@@ -3360,12 +3360,7 @@ plot_UMAP.default <- function(
         lower = 2,
         integer = TRUE
     )
-    if (
-        !is.character(metric) ||
-            length(metric) != 1L ||
-            is.na(metric) ||
-            !nzchar(metric)
-    ) {
+    if (!.pb_is_string(metric)) {
         stop("`metric` must be one non-empty character value.", call. = FALSE)
     }
     if (!is.null(spread)) {
@@ -3403,7 +3398,7 @@ plot_UMAP.default <- function(
         inclusive = FALSE
     )
     random_state <- .pb_validate_embedding_seed(random_state, "random_state")
-    use_plotlyrender <- .pb_validate_embedding_flag(
+    use_plotlyrender <- .pb_validate_flag(
         use_plotlyrender,
         "use_plotlyrender"
     )
@@ -3562,7 +3557,7 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     dots,
     default_fun
 ) {
-    use_plotlyrender <- .pb_validate_embedding_flag(
+    use_plotlyrender <- .pb_validate_flag(
         use_plotlyrender,
         "use_plotlyrender"
     )
@@ -3677,12 +3672,7 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
 
 .pb_validate_embedding_annotation <-
     function(sample_annotation, sample_id_col) {
-        if (
-            !is.character(sample_id_col) ||
-                length(sample_id_col) != 1L ||
-                is.na(sample_id_col) ||
-                !nzchar(sample_id_col)
-        ) {
+        if (!.pb_is_string(sample_id_col)) {
             stop(
                 "`sample_id_col` must be one non-empty column name.",
                 call. = FALSE
@@ -3839,13 +3829,6 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     }
     value <- .pb_validate_embedding_number(value, argument, integer = TRUE)
     as.integer(value)
-}
-
-.pb_validate_embedding_flag <- function(value, argument) {
-    if (!is.logical(value) || length(value) != 1L || is.na(value)) {
-        stop("`", argument, "` must be TRUE or FALSE.", call. = FALSE)
-    }
-    value
 }
 
 .pb_validate_embedding_plotly_param <- function(plotly_param) {

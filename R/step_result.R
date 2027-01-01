@@ -167,28 +167,7 @@ pb_validate_step_result <- function(value) {
 #' pbf <- ProBatchFeatures(input, name = "raw")
 #' pb_step_artifacts(pbf)
 pb_step_artifacts <- function(object, assay = NULL) {
-    if (!methods::is(object, "ProBatchFeatures")) {
-        stop("`object` must be a ProBatchFeatures object.", call. = FALSE)
-    }
-    if (is.null(assay)) {
-        assay <- pb_current_assay(object)
-        if (length(assay) != 1L || is.na(assay) || !nzchar(assay)) {
-            stop(
-                "`object` has no current stored assay.",
-                call. = FALSE
-            )
-        }
-    } else if (
-        !is.character(assay) ||
-            length(assay) != 1L ||
-            is.na(assay) ||
-            !nzchar(assay)
-    ) {
-        stop(
-            "`assay` must be NULL or one non-missing, non-empty character value.",
-            call. = FALSE
-        )
-    }
+    assay <- .pb_selected_assay(object, assay)
 
     if (!(assay %in% names(object))) {
         operation_log <- get_operation_log(object)

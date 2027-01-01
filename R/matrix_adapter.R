@@ -223,12 +223,7 @@ pb_apply_matrix_method <- function(
 }
 
 .pb_adapter_scalar_name <- function(value, argument) {
-    if (
-        !is.character(value) ||
-            length(value) != 1L ||
-            is.na(value) ||
-            !nzchar(value)
-    ) {
+    if (!.pb_is_string(value)) {
         stop(
             "`",
             argument,

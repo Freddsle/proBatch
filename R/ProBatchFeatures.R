@@ -65,6 +65,18 @@ setValidity("ProBatchFeatures", function(object) {
 
 .pb_now <- function() as.POSIXct(Sys.time(), tz = "UTC")
 
+.pb_empty_oplog <- function() {
+    DataFrame(
+        step = character(),
+        fun = character(),
+        from = character(),
+        to = character(),
+        params = I(list()),
+        timestamp = as.POSIXct(character(), tz = "UTC"),
+        pkg = character()
+    )
+}
+
 .pb_make_pipeline_name <- function(steps) {
     if (!length(steps)) {
         return("raw")
@@ -79,33 +91,15 @@ setValidity("ProBatchFeatures", function(object) {
 }
 
 .pb_assay_parts <- function(name, strict = FALSE) {
-    if (
-        !is.character(name) ||
-            length(name) != 1L ||
-            is.na(name) ||
-            !nzchar(name)
-    ) {
+    if (!.pb_is_string(name)) {
         stop("Assay name must be a non-empty character scalar.", call. = FALSE)
     }
-    separator_positions <- gregexpr("::", name, fixed = TRUE)[[1L]]
-    separator_count <- if (separator_positions[[1L]] < 0L) {
-        0L
-    } else {
-        length(separator_positions)
-    }
-    if (separator_count == 0L && !strict) {
+    separators <- sum(gregexpr("::", name, fixed = TRUE)[[1L]] > 0L)
+    if (separators == 0L && !strict) {
         return(list(level = "feature", pipeline = name))
     }
-    if (separator_count != 1L) {
-        stop(
-            "Assay name '",
-            name,
-            "' must use the '<level>::<pipeline>' form.",
-            call. = FALSE
-        )
-    }
     parts <- strsplit(name, "::", fixed = TRUE)[[1L]]
-    if (length(parts) != 2L || any(!nzchar(parts))) {
+    if (separators != 1L || length(parts) != 2L || any(!nzchar(parts))) {
         stop(
             "Assay name '",
             name,
@@ -190,28 +184,14 @@ pb_step_target_name <- function(from, step, new_level = NULL) {
     hdf5_path = NULL
 ) {
     backend <- match.arg(backend)
-    if (backend == "memory") {
+    # heuristic: "auto" writes matrices of more than ~50M cells to HDF5
+    use_hdf5 <- backend == "hdf5" || (backend == "auto" && prod(dim(m)) > 5e7)
+    # fallback to memory if HDF5Array not present
+    if (!use_hdf5 || !requireNamespace("HDF5Array", quietly = TRUE)) {
         return(m)
     }
-    if (backend == "hdf5" || backend == "auto") {
-        if (!requireNamespace("HDF5Array", quietly = TRUE)) {
-            # fallback to memory if HDF5Array not present
-            return(m)
-        }
-        # heuristic: if auto, write to HDF5 for large matrices
-        use_hdf5 <- (backend == "hdf5") ||
-            (backend == "auto" && (prod(dim(m)) > 5e7L)) # ~50M cells heuristic
-        if (!use_hdf5) {
-            return(m)
-        }
-        # writeHDF5Array returns a DelayedMatrix backed by HDF5
-        if (is.null(hdf5_path)) {
-            return(HDF5Array::writeHDF5Array(m))
-        } else {
-            return(HDF5Array::writeHDF5Array(m, filepath = hdf5_path))
-        }
-    }
-    m
+    # writeHDF5Array returns a DelayedMatrix backed by HDF5
+    HDF5Array::writeHDF5Array(m, filepath = hdf5_path)
 }
 
 # Harmonize/validate colData before addAssay
@@ -454,23 +434,7 @@ ProBatchFeatures <- function(
     # Use QFeatures constructor to make a QFeatures, then
     # wrap as ProBatchFeatures
     qf <- QFeatures(setNames(list(se), name), colData = cd)
-
-    # start with empty structured oplog
-    empty_log <- DataFrame(
-        step = character(),
-        fun = character(),
-        from = character(),
-        to = character(),
-        params = I(vector("list", 0L)),
-        timestamp = as.POSIXct(character()),
-        pkg = character()
-    )
-    new(
-        "ProBatchFeatures",
-        qf,
-        chain = character(),
-        oplog = empty_log
-    )
+    new("ProBatchFeatures", qf, chain = character(), oplog = .pb_empty_oplog())
 }
 
 #' Construct from LONG df via proBatch::long_to_matrix
@@ -595,16 +559,6 @@ as_ProBatchFeatures <- function(
         )
     }
 
-    empty_log <- DataFrame(
-        step = character(),
-        fun = character(),
-        from = character(),
-        to = character(),
-        params = I(vector("list", 0L)),
-        timestamp = as.POSIXct(character(), tz = "UTC"),
-        pkg = character()
-    )
-
     cd <- DataFrame(SummarizedExperiment::colData(qf))
 
     # Ensure colData rownames exist and are consistent with first assay
@@ -684,19 +638,8 @@ as_ProBatchFeatures <- function(
         qf[[idx]] <- se
     }
 
-    out <- S4Vectors::new2(
-        "ProBatchFeatures",
-        qf,
-        chain = character(),
-        oplog = empty_log,
-        check = TRUE
-    )
-    methods::validObject(out)
-    out
+    new("ProBatchFeatures", qf, chain = character(), oplog = .pb_empty_oplog())
 }
-
-
-`%||%` <- function(a, b) if (!is.null(a)) a else b
 
 # ---------------------------
 # Accessors
@@ -713,38 +656,36 @@ get_operation_log <- function(object) {
     object@oplog
 }
 
-.pb_log_edge_equal <- function(log, left, right) {
-    stable_fields <- c("from", "to", "step", "fun", "pkg")
-    same_fields <- vapply(
-        stable_fields,
-        function(field) {
-            identical(
-                as.character(log[[field]][[left]]),
-                as.character(log[[field]][[right]])
-            )
-        },
-        logical(1)
-    )
-    all(same_fields) &&
-        identical(log$params[[left]], log$params[[right]])
+# The operation log as a plain list of columns. Reading a column from the
+# S4Vectors::DataFrame takes about a thousand times longer.
+.pb_log_columns <- function(object) {
+    as.list(get_operation_log(object))
 }
 
-.pb_log_edge_matches <- function(
-    log,
-    index,
-    from,
-    to,
-    step,
-    fun,
-    pkg,
-    params
-) {
-    identical(as.character(log$from[[index]]), as.character(from)) &&
-        identical(as.character(log$to[[index]]), as.character(to)) &&
-        identical(as.character(log$step[[index]]), as.character(step)) &&
-        identical(as.character(log$fun[[index]]), as.character(fun)) &&
-        identical(as.character(log$pkg[[index]]), as.character(pkg)) &&
-        identical(log$params[[index]], params)
+# The origin of an operation: every recorded field except the timestamp.
+.pb_edge <- function(from, to, step, fun, pkg, params) {
+    origin <- list(from = from, to = to, step = step, fun = fun, pkg = pkg)
+    c(lapply(origin, as.character), list(params = params))
+}
+
+.pb_log_edge <- function(log, row) {
+    .pb_edge(
+        log$from[[row]],
+        log$to[[row]],
+        log$step[[row]],
+        log$fun[[row]],
+        log$pkg[[row]],
+        log$params[[row]]
+    )
+}
+
+# Which of the log `rows` record the operation `edge`.
+.pb_log_rows_with_edge <- function(log, rows, edge) {
+    vapply(
+        rows,
+        function(row) identical(.pb_log_edge(log, row), edge),
+        logical(1)
+    )
 }
 
 # For a single assay, a subset can repeat an earlier order after another
@@ -760,23 +701,18 @@ get_operation_log <- function(object) {
     keep <- integer()
     for (index in indices) {
         candidates <- .pb_edge_candidates(log, keep, log$step[[index]])
-        duplicate <- length(candidates) &&
-            any(vapply(
-                candidates,
-                function(previous) {
-                    .pb_log_edge_equal(
-                        log,
-                        previous,
-                        index
-                    )
-                },
-                logical(1)
-            ))
-        if (!duplicate) {
+        edge <- .pb_log_edge(log, index)
+        if (!any(.pb_log_rows_with_edge(log, candidates, edge))) {
             keep <- c(keep, index)
         }
     }
     keep
+}
+
+# The distinct in-place operations recorded for `assay`, as log rows in order.
+.pb_self_edges <- function(log, assay) {
+    recorded <- as.character(log$to) == assay & as.character(log$from) == assay
+    .pb_unique_log_edges(log, which(recorded))
 }
 
 .pb_lineage_parent_edge <- function(log, assay) {
@@ -816,41 +752,20 @@ get_operation_log <- function(object) {
     fun,
     params = list(),
     pkg = "proBatch",
-    name = "intensity",
     artifacts = NULL,
     validate_virtual_data = TRUE
 ) {
-    stopifnot(is(object, "ProBatchFeatures"))
-    log <- get_operation_log(object)
+    log <- .pb_log_columns(object)
     stored <- to %in% names(object)
-    target_rows <- if (nrow(log)) {
-        which(as.character(log$to) == to)
-    } else {
-        integer()
-    }
+    target_rows <- which(as.character(log$to) == to)
 
     if (!stored && !length(target_rows)) {
         return("available")
     }
 
     .pb_lineage_parent_edge(log, to)
-    exact_rows <- target_rows[vapply(
-        target_rows,
-        function(index) {
-            .pb_log_edge_matches(
-                log = log,
-                index = index,
-                from = from,
-                to = to,
-                step = step,
-                fun = fun,
-                pkg = pkg,
-                params = params
-            )
-        },
-        logical(1)
-    )]
-    if (!length(exact_rows)) {
+    edge <- .pb_edge(from, to, step, fun, pkg, params)
+    if (!any(.pb_log_rows_with_edge(log, target_rows, edge))) {
         stop(
             "Assay '",
             to,
@@ -863,10 +778,7 @@ get_operation_log <- function(object) {
     .pb_lineage_from_log(object, to)
     if (!stored && !isTRUE(validate_virtual_data)) {
         .pb_assert_replay_source_current(object, to)
-        self_rows <- target_rows[
-            as.character(log$from[target_rows]) == to
-        ]
-        if (length(self_rows)) {
+        if (length(.pb_self_edges(log, to))) {
             stop(
                 "Unstored assay '",
                 to,
@@ -877,7 +789,7 @@ get_operation_log <- function(object) {
         }
         return("virtual_idempotent")
     }
-    payload <- .pb_assay_payload(object, assay_name = to, name = name)
+    payload <- .pb_assay_payload(object, to)
     if (is.null(payload)) {
         stop(
             "Assay '",
@@ -918,7 +830,7 @@ get_operation_log <- function(object) {
 }
 
 .pb_lineage_from_log <- function(object, assay) {
-    log <- get_operation_log(object)
+    log <- .pb_log_columns(object)
     node <- as.character(assay)
     visited <- character()
     reverse_steps <- character()
@@ -928,7 +840,7 @@ get_operation_log <- function(object) {
     # next lineage node was derived from it.
     derived_at <- Inf
 
-    while (nrow(log)) {
+    while (length(log$to)) {
         if (node %in% visited) {
             stop(
                 "Contradictory processing history: following the source ",
@@ -939,23 +851,16 @@ get_operation_log <- function(object) {
             )
         }
         visited <- c(visited, node)
-        matches <- which(as.character(log$to) == node)
-        if (!length(matches)) {
-            break
-        }
 
-        self_matches <- matches[as.character(log$from[matches]) == node]
-        self_matches <- .pb_unique_log_edges(log, self_matches)
+        self_matches <- .pb_self_edges(log, node)
         self_matches <- self_matches[
             self_matches < derived_at & !.pb_is_subset_event(log, self_matches)
         ]
-        if (length(self_matches)) {
-            reverse_steps <- c(
-                reverse_steps,
-                rev(as.character(log$step[self_matches]))
-            )
-            reverse_edges <- c(reverse_edges, rev(self_matches))
-        }
+        reverse_steps <- c(
+            reverse_steps,
+            rev(as.character(log$step[self_matches]))
+        )
+        reverse_edges <- c(reverse_edges, rev(self_matches))
 
         parent <- .pb_lineage_parent_edge(log, node)
         if (!length(parent)) {
@@ -980,7 +885,7 @@ get_operation_log <- function(object) {
 # now. Reject it when that ancestor was changed in place after the next lineage
 # node was derived from it: its data no longer match the recorded lineage.
 .pb_assert_replay_source_current <- function(object, assay) {
-    log <- get_operation_log(object)
+    log <- .pb_log_columns(object)
     nodes <- .pb_lineage_from_log(object, assay)$nodes
     stored <- which(nodes %in% names(object))
     if (!length(stored) || stored[[1L]] == 1L) {
@@ -989,10 +894,7 @@ get_operation_log <- function(object) {
     source <- nodes[[stored[[1L]]]]
     derived <- nodes[[stored[[1L]] - 1L]]
     derived_at <- .pb_lineage_parent_edge(log, derived)
-    self_rows <- which(
-        as.character(log$from) == source & as.character(log$to) == source
-    )
-    later <- .pb_unique_log_edges(log, self_rows)
+    later <- .pb_self_edges(log, source)
     later <- later[later > derived_at]
     if (length(later)) {
         stop(
@@ -1024,7 +926,7 @@ get_operation_log <- function(object) {
 # Virtual targets replayed from `assays` (`replayed`), and these with every
 # assay derived from them (`removed`), in log order.
 .pb_inplace_dependents <- function(object, assays) {
-    log <- get_operation_log(object)
+    log <- .pb_log_columns(object)
     targets <- unique(as.character(log$to))
     replayed <- Filter(
         function(target) .pb_replay_source(object, target) %in% assays,
@@ -1040,6 +942,38 @@ get_operation_log <- function(object) {
         removed <- c(removed, derived)
     }
     list(replayed = replayed, removed = intersect(targets, removed))
+}
+
+# `assay`, or the current stored assay of `object` if `assay` is NULL.
+.pb_selected_assay <- function(object, assay) {
+    if (!is(object, "ProBatchFeatures")) {
+        stop("`object` must be a ProBatchFeatures object.", call. = FALSE)
+    }
+    if (is.null(assay)) {
+        assay <- pb_current_assay(object)
+        if (!.pb_is_string(assay)) {
+            stop("`object` has no current stored assay.", call. = FALSE)
+        }
+    } else if (!.pb_is_string(assay)) {
+        stop(
+            "`assay` must be NULL or one non-missing, non-empty character value.",
+            call. = FALSE
+        )
+    }
+    assay
+}
+
+.pb_assert_known_assay <- function(object, assay) {
+    log <- .pb_log_columns(object)
+    known <- c(names(object), as.character(log$to), as.character(log$from))
+    if (!assay %in% known) {
+        stop(
+            "Assay '",
+            assay,
+            "' not found in object or operation log.",
+            call. = FALSE
+        )
+    }
 }
 
 #' Retrieve the processing history of one assay
@@ -1089,41 +1023,11 @@ get_operation_log <- function(object) {
 #' )
 #' pb_assay_lineage(transformed)
 pb_assay_lineage <- function(object, assay = NULL) {
-    if (!methods::is(object, "ProBatchFeatures")) {
-        stop("`object` must be a ProBatchFeatures object.", call. = FALSE)
-    }
-    if (is.null(assay)) {
-        assay <- pb_current_assay(object)
-        if (!length(assay)) {
-            stop("`object` has no current stored assay.", call. = FALSE)
-        }
-    }
-    if (
-        !is.character(assay) ||
-            length(assay) != 1L ||
-            is.na(assay) ||
-            !nzchar(assay)
-    ) {
-        stop(
-            "`assay` must be NULL or one non-missing, non-empty character value.",
-            call. = FALSE
-        )
-    }
-    log <- get_operation_log(object)
-    known <- assay %in%
-        names(object) ||
-        assay %in% as.character(log$to) ||
-        assay %in% as.character(log$from)
-    if (!known) {
-        stop(
-            "Assay '",
-            assay,
-            "' not found in object or operation log.",
-            call. = FALSE
-        )
-    }
+    assay <- .pb_selected_assay(object, assay)
+    .pb_assert_known_assay(object, assay)
     lineage <- .pb_lineage_from_log(object, assay)
     fields <- c("step", "fun", "from", "to", "params", "pkg")
+    log <- get_operation_log(object)
     operations <- log[lineage$edges, fields, drop = FALSE]
     rownames(operations) <- NULL
     list(root = lineage$root, operations = operations)
@@ -1133,7 +1037,7 @@ pb_assay_lineage <- function(object, assay = NULL) {
 # the last level-changing lineage edge (or the root), followed by later steps.
 .pb_pipeline_tokens <- function(object, assay) {
     lineage <- .pb_lineage_from_log(object, assay)
-    log <- get_operation_log(object)
+    log <- .pb_log_columns(object)
     level <- function(name) {
         if (grepl("::", name, fixed = TRUE)) sub("::.*$", "", name) else "feature"
     }
@@ -1181,30 +1085,16 @@ pb_assay_lineage <- function(object, assay = NULL) {
 get_chain <- function(object, as_string = FALSE, assay = NULL) {
     stopifnot(is(object, "ProBatchFeatures"))
     ch <- if (is.null(assay)) {
-        if (nrow(object@oplog)) {
-            logged_targets <- unique(as.character(object@oplog$to))
-            for (target in logged_targets) {
-                .pb_lineage_from_log(object, target)
-            }
+        for (target in unique(as.character(object@oplog$to))) {
+            .pb_lineage_from_log(object, target)
         }
         object@chain
     } else {
         assay <- as.character(assay)
-        if (length(assay) != 1L || is.na(assay) || !nzchar(assay)) {
+        if (!.pb_is_string(assay)) {
             stop("`assay` must be one non-empty assay name.", call. = FALSE)
         }
-        known <- assay %in%
-            names(object) ||
-            any(as.character(object@oplog$to) == assay) ||
-            any(as.character(object@oplog$from) == assay)
-        if (!known) {
-            stop(
-                "Assay '",
-                assay,
-                "' not found in object or operation log.",
-                call. = FALSE
-            )
-        }
+        .pb_assert_known_assay(object, assay)
         .pb_lineage_from_log(object, assay)$steps
     }
     if (!as_string) {
@@ -1297,50 +1187,14 @@ pb_current_assay <- function(object) {
         ))
     }
 
-    registered_token <- NULL
-    if (
-        length(fun_name) == 1L &&
-            !is.na(fun_name) &&
-            nzchar(fun_name) &&
-            pb_has_step(fun_name)
-    ) {
-        record <- .pb_lookup_step_record(fun_name)
-        if (identical(record$package, pkg)) {
-            registered_token <- fun_name
-        }
+    context <- paste0("Result of recomputed step '", step, "'")
+    fun_candidate <- .pb_registered_step_fun(fun_name, pkg)
+    if (is.null(fun_candidate) && !identical(pkg, "proBatch")) {
+        # Stops with guidance: the recorded package did not register the step.
+        .pb_resolve_step(fun_name, package = pkg, require_available = TRUE)
     }
-
-    if (!is.null(registered_token)) {
-        resolution <- .pb_resolve_step(
-            registered_token,
-            package = pkg,
-            require_available = TRUE
-        )
-        fun_candidate <- resolution$fun
-    } else if (!identical(pkg, "proBatch")) {
-        .pb_resolve_step(
-            fun_name,
-            package = pkg,
-            require_available = TRUE
-        )
-    } else {
-        fun_candidate <- NULL
-        if (
-            length(step) == 1L &&
-                !is.na(step) &&
-                nzchar(step) &&
-                pb_has_step(step)
-        ) {
-            step_record <- .pb_lookup_step_record(step)
-            if (identical(step_record$package, pkg)) {
-                resolution <- .pb_resolve_step(
-                    step,
-                    package = pkg,
-                    require_available = TRUE
-                )
-                fun_candidate <- resolution$fun
-            }
-        }
+    if (is.null(fun_candidate)) {
+        fun_candidate <- .pb_registered_step_fun(step, pkg)
 
         if (is.null(fun_candidate) && step %in% c("log", "log2")) {
             log_base <- if (identical(step, "log2")) {
@@ -1354,12 +1208,7 @@ pb_current_assay <- function(object) {
                 log_base = log_base,
                 offset = offset
             )
-            return(
-                .pb_step_result_matrix_parts(
-                    raw_result,
-                    paste0("Result of recomputed step '", step, "'")
-                )$data
-            )
+            return(.pb_step_result_matrix_parts(raw_result, context)$data)
         }
         if (is.null(fun_candidate) && identical(step, "unlog")) {
             log_base <- params$log_base %||% params$base %||% 2
@@ -1369,35 +1218,16 @@ pb_current_assay <- function(object) {
                 log_base = log_base,
                 offset = offset
             )
-            return(
-                .pb_step_result_matrix_parts(
-                    raw_result,
-                    paste0("Result of recomputed step '", step, "'")
-                )$data
-            )
+            return(.pb_step_result_matrix_parts(raw_result, context)$data)
         }
 
-        if (
-            is.null(fun_candidate) &&
-                length(fun_name) == 1L &&
-                !is.na(fun_name) &&
-                nzchar(fun_name)
-        ) {
-            fun_candidate <- tryCatch(
-                .pb_get_step_fun(fun_name, use_registry = FALSE),
-                error = function(error) NULL
-            )
-        }
-        if (
-            is.null(fun_candidate) &&
-                length(step) == 1L &&
-                !is.na(step) &&
-                nzchar(step)
-        ) {
-            fun_candidate <- tryCatch(
-                .pb_get_step_fun(step, use_registry = FALSE),
-                error = function(error) NULL
-            )
+        for (token in list(fun_name, step)) {
+            if (is.null(fun_candidate) && .pb_is_string(token)) {
+                fun_candidate <- tryCatch(
+                    .pb_get_step_fun(token),
+                    error = function(error) NULL
+                )
+            }
         }
         if (is.null(fun_candidate)) {
             stop(
@@ -1417,119 +1247,101 @@ pb_current_assay <- function(object) {
         sample_ids = colnames(base_matrix)
     )
     raw_result <- do.call(fun_candidate, c(list(base_matrix), call_params))
-    .pb_step_result_matrix_parts(
-        raw_result,
-        paste0("Result of recomputed step '", step, "'")
-    )$data
+    .pb_step_result_matrix_parts(raw_result, context)$data
 }
 
-.pb_resolve_assay_from_log <- function(
+# The function of step `token` if package `pkg` registered it, else NULL.
+.pb_registered_step_fun <- function(token, pkg) {
+    if (
+        pb_has_step(token) &&
+            identical(.pb_lookup_step_record(token)$package, pkg)
+    ) {
+        .pb_resolve_step(token, package = pkg, require_available = TRUE)$fun
+    }
+}
+
+# The matrix and colData of an assay: read if it is stored, otherwise recomputed
+# from its nearest stored source with the recorded steps. NULL if the assay is
+# neither stored nor the result of a recorded operation. `derived_at` is the log
+# row that derived the next assay from this one; it is Inf for the requested
+# assay.
+.pb_assay_payload <- function(
     object,
-    assay,
+    assay_name,
     name = "intensity",
-    visited = character(),
     derived_at = Inf
 ) {
-    if (!length(visited)) {
-        .pb_assert_replay_source_current(object, assay)
-    }
-
-    if (assay %in% visited) {
-        stop(
-            "Contradictory processing history: following the source assays ",
-            "leads back to assay '",
-            assay,
-            "'."
-        )
-    }
-
-    if (assay %in% names(object)) {
-        se <- object[[assay]]
+    if (assay_name %in% names(object)) {
+        se <- object[[assay_name]]
         return(list(
             matrix = assay(se, i = name),
-            colData = colData(se)
+            colData = colData(se),
+            stored = TRUE
         ))
     }
+    if (is.infinite(derived_at)) {
+        .pb_assert_replay_source_current(object, assay_name)
+    }
 
-    log <- get_operation_log(object)
-    if (!nrow(log)) {
+    log <- .pb_log_columns(object)
+    if (!assay_name %in% as.character(log$to)) {
         return(NULL)
     }
 
-    matches <- which(as.character(log$to) == assay)
-    if (!length(matches)) {
-        return(NULL)
-    }
-
-    idx <- .pb_lineage_parent_edge(log, assay)
+    idx <- .pb_lineage_parent_edge(log, assay_name)
     if (!length(idx)) {
         stop(
             "Unstored assay '",
-            assay,
+            assay_name,
             "' cannot be recomputed: no source assay is recorded for it.",
             call. = FALSE
         )
     }
-    entry <- log[idx, , drop = FALSE]
-    from_assay <- as.character(entry$from[[1]])
-    params <- entry$params[[1]] %||% list()
-    step <- entry$step[[1]]
-    fun_name <- entry$fun[[1]]
-    pkg <- entry$pkg[[1]]
-
-    base <- .pb_resolve_assay_from_log(
-        object,
-        from_assay,
-        name,
-        c(visited, assay),
-        derived_at = idx
-    )
+    from_assay <- as.character(log$from[[idx]])
+    base <- .pb_assay_payload(object, from_assay, name, derived_at = idx)
     if (is.null(base)) {
         stop(
             "Unable to resolve base assay '",
             from_assay,
             "' for '",
-            assay,
+            assay_name,
             "'."
         )
     }
 
-    matrix <- .pb_apply_logged_step(
-        base$matrix,
-        step,
-        fun_name,
-        params,
-        pkg = pkg,
-        sample_annotation = base$colData
-    )
-    self_matches <- matches[as.character(log$from[matches]) == assay]
-    self_matches <- .pb_unique_log_edges(log, self_matches)
-    self_matches <- self_matches[self_matches < derived_at]
+    # The recorded derivation, then the in-place operations that preceded the
+    # derivation of the next assay.
+    self_matches <- .pb_self_edges(log, assay_name)
+    matrix <- base$matrix
     col_data <- base$colData
-    for (self_index in self_matches) {
-        self_entry <- log[self_index, , drop = FALSE]
-        if (.pb_is_subset_event(log, self_index)) {
-            selected <- .pb_replay_subset(matrix, col_data, self_entry, assay)
+    for (row in c(idx, self_matches[self_matches < derived_at])) {
+        if (.pb_is_subset_event(log, row)) {
+            selected <- .pb_replay_subset(
+                matrix,
+                col_data,
+                log$step[[row]],
+                log$params[[row]]$retained,
+                assay_name
+            )
             matrix <- selected$matrix
             col_data <- selected$colData
             next
         }
         matrix <- .pb_apply_logged_step(
             matrix,
-            self_entry$step[[1]],
-            self_entry$fun[[1]],
-            self_entry$params[[1]] %||% list(),
-            pkg = self_entry$pkg[[1]],
+            log$step[[row]],
+            log$fun[[row]],
+            log$params[[row]],
+            pkg = log$pkg[[row]],
             sample_annotation = col_data
         )
     }
-    list(matrix = matrix, colData = col_data)
+    list(matrix = matrix, colData = col_data, stored = FALSE)
 }
 
 # Apply a recorded subset event of `assay` to its replayed data and samples.
-.pb_replay_subset <- function(matrix, col_data, entry, assay) {
-    retained <- entry$params[[1L]]$retained
-    samples <- entry$step[[1L]] == .pb_subset_steps[["samples"]]
+.pb_replay_subset <- function(matrix, col_data, step, retained, assay) {
+    samples <- step == .pb_subset_steps[["samples"]]
     available <- if (samples) colnames(matrix) else rownames(matrix)
     if (!all(retained %in% available)) {
         stop(
@@ -1546,28 +1358,6 @@ pb_current_assay <- function(object) {
         ))
     }
     list(matrix = matrix[retained, , drop = FALSE], colData = col_data)
-}
-
-.pb_assay_payload <- function(object, assay_name, name = "intensity") {
-    if (assay_name %in% names(object)) {
-        se <- object[[assay_name]]
-        return(list(
-            matrix = assay(se, i = name),
-            colData = colData(se),
-            stored = TRUE
-        ))
-    }
-
-    resolved <- .pb_resolve_assay_from_log(object, assay_name, name = name)
-    if (is.null(resolved)) {
-        return(NULL)
-    }
-
-    list(
-        matrix = resolved$matrix,
-        colData = resolved$colData,
-        stored = FALSE
-    )
 }
 
 .pb_coldata_for_assay <- function(object, assay) {
@@ -1601,20 +1391,10 @@ pb_current_assay <- function(object) {
     sample_annotation = NULL,
     sample_ids = NULL
 ) {
-    if (is.null(params)) {
-        params <- list()
-    } else if (!is.list(params)) {
-        params <- list(params)
-    }
-    fun_formals <- tryCatch(
-        names(formals(fun)),
-        error = function(...) character()
-    )
-    needs_sa <- "sample_annotation" %in% fun_formals
-    has_sa <- !is.null(params) &&
-        length(params) &&
-        "sample_annotation" %in% names(params) &&
-        !is.null(params[["sample_annotation"]])
+    params <- .pb_param_list(params)
+    fun_formals <- formals(fun)
+    needs_sa <- "sample_annotation" %in% names(fun_formals)
+    has_sa <- !is.null(params[["sample_annotation"]])
 
     if (needs_sa || has_sa) {
         cd <- if (has_sa) params[["sample_annotation"]] else sample_annotation
@@ -1632,19 +1412,9 @@ pb_current_assay <- function(object) {
         if (!is.null(cd) && !is.null(sample_ids)) {
             cd <- as.data.frame(cd)
             sample_id_col <- params[["sample_id_col"]]
-            if (is.null(sample_id_col)) {
-                formal_id_col <- tryCatch(
-                    formals(fun)[["sample_id_col"]],
-                    error = function(...) NULL
-                )
-                if (
-                    is.character(formal_id_col) &&
-                        length(formal_id_col) == 1L &&
-                        !is.na(formal_id_col) &&
-                        nzchar(formal_id_col)
-                ) {
-                    sample_id_col <- formal_id_col
-                }
+            formal_id_col <- fun_formals[["sample_id_col"]]
+            if (is.null(sample_id_col) && .pb_is_string(formal_id_col)) {
+                sample_id_col <- formal_id_col
             }
             cd <- .align_sample_annotation(
                 cd,
@@ -1661,36 +1431,25 @@ pb_current_assay <- function(object) {
     params
 }
 
+# Step parameters as a list; a single other value becomes its only element.
+.pb_param_list <- function(params) {
+    if (is.null(params)) {
+        list()
+    } else if (is.list(params)) {
+        params
+    } else {
+        list(params)
+    }
+}
+
 .pb_step_invocation <- function(fun_or_name, step) {
-    if (
-        is.character(fun_or_name) &&
-            length(fun_or_name) == 1L &&
-            !is.na(fun_or_name) &&
-            nzchar(fun_or_name) &&
-            pb_has_step(fun_or_name)
-    ) {
+    if (pb_has_step(fun_or_name)) {
         return(.pb_resolve_step(fun_or_name, require_available = TRUE))
     }
 
     fun <- .pb_get_step_fun(fun_or_name)
-    logged_name <- if (
-        is.character(fun_or_name) &&
-            length(fun_or_name) == 1L &&
-            !is.na(fun_or_name) &&
-            nzchar(fun_or_name)
-    ) {
-        fun_or_name
-    } else {
-        as.character(step)
-    }
-    list(
-        input_name = logged_name,
-        name = logged_name,
-        fun = fun,
-        package = "proBatch",
-        available = TRUE,
-        registered = FALSE
-    )
+    name <- if (.pb_is_string(fun_or_name)) fun_or_name else as.character(step)
+    list(name = name, fun = fun, package = "proBatch")
 }
 
 
@@ -1724,9 +1483,7 @@ pb_assay_matrix <- function(
     name = "intensity",
     strict = FALSE
 ) {
-    if (!is.logical(strict) || length(strict) != 1L || is.na(strict)) {
-        stop("`strict` must be TRUE or FALSE.", call. = FALSE)
-    }
+    .pb_validate_flag(strict, "strict")
     if (is.null(assay)) {
         assay <- pb_current_assay(object)
         message("`assay` not provided, using the most recent assay: ", assay)
@@ -1822,16 +1579,13 @@ pb_as_wide <- function(
     from <- as.character(from)
     to <- as.character(to)
     pkg <- as.character(pkg)
-    self_edge <- identical(from, to)
-    if (self_edge) {
-        target_has_origin <- to %in%
-            names(object) ||
-            (nrow(object@oplog) &&
-                any(
-                    as.character(object@oplog$to) == to &
-                        as.character(object@oplog$from) != to
-                ))
-        if (!target_has_origin) {
+    log <- .pb_log_columns(object)
+    edge <- .pb_edge(from, to, step, fun_name, pkg, params)
+    target_rows <- which(as.character(log$to) == to)
+    parent_rows <- target_rows[as.character(log$from[target_rows]) != to]
+
+    if (identical(from, to)) {
+        if (!to %in% names(object) && !length(parent_rows)) {
             stop(
                 "An in-place operation can be recorded only for a stored or ",
                 "unstored assay; '",
@@ -1840,83 +1594,32 @@ pb_as_wide <- function(
                 call. = FALSE
             )
         }
-    }
-
-    if (nrow(object@oplog)) {
-        target_rows <- which(as.character(object@oplog$to) == to)
-        if (self_edge) {
-            target_rows <- .pb_edge_candidates(object@oplog, target_rows, step)
+        candidates <- .pb_edge_candidates(log, target_rows, step)
+        if (any(.pb_log_rows_with_edge(log, candidates, edge))) {
+            return(object)
         }
-        exact_rows <- target_rows[vapply(
-            target_rows,
-            function(index) {
-                .pb_log_edge_matches(
-                    log = object@oplog,
-                    index = index,
-                    from = from,
-                    to = to,
-                    step = step,
-                    fun = fun_name,
-                    pkg = pkg,
-                    params = params
-                )
-            },
-            logical(1)
-        )]
-
-        if (!self_edge) {
-            parent_rows <- target_rows[
-                as.character(object@oplog$from[target_rows]) != to
-            ]
-            if (length(parent_rows)) {
-                all_same <- all(vapply(
-                    parent_rows,
-                    function(index) {
-                        .pb_log_edge_matches(
-                            log = object@oplog,
-                            index = index,
-                            from = from,
-                            to = to,
-                            step = step,
-                            fun = fun_name,
-                            pkg = pkg,
-                            params = params
-                        )
-                    },
-                    logical(1)
-                ))
-                if (all_same) {
-                    return(object)
-                }
-                stop(
-                    "Assay '",
-                    to,
-                    "' is already recorded with a different source assay, ",
-                    "step, or parameters.",
-                    call. = FALSE
-                )
-            }
-        } else {
-            if (length(exact_rows)) {
-                return(object)
-            }
+    } else if (length(parent_rows)) {
+        if (all(.pb_log_rows_with_edge(log, parent_rows, edge))) {
+            return(object)
         }
-    }
-
-    if (!self_edge) {
-        ancestry <- .pb_lineage_from_log(object, from)$nodes
-        if (to %in% ancestry) {
-            stop(
-                "Assay '",
-                to,
-                "' cannot be derived from '",
-                from,
-                "', which was itself derived from '",
-                to,
-                "'.",
-                call. = FALSE
-            )
-        }
+        stop(
+            "Assay '",
+            to,
+            "' is already recorded with a different source assay, ",
+            "step, or parameters.",
+            call. = FALSE
+        )
+    } else if (to %in% .pb_lineage_from_log(object, from)$nodes) {
+        stop(
+            "Assay '",
+            to,
+            "' cannot be derived from '",
+            from,
+            "', which was itself derived from '",
+            to,
+            "'.",
+            call. = FALSE
+        )
     }
 
     entry <- DataFrame(
@@ -1929,7 +1632,7 @@ pb_as_wide <- function(
         pkg = pkg
     )
     object@oplog <- rbind(object@oplog, entry)
-    if (!.pb_is_subset_event(entry, 1L)) {
+    if (!.pb_is_subset_event(as.list(entry), 1L)) {
         object@chain <- c(object@chain, step)
     }
     object
@@ -1940,66 +1643,9 @@ pb_as_wide <- function(
     se,
     to,
     from,
-    step = NULL,
-    fun = NULL,
-    params = list(),
-    pkg = "proBatch",
-    lineage_from = from,
-    retry_status = NULL,
-    source_resolved = FALSE,
     record_link_status = TRUE
 ) {
-    original_names <- names(object)
-    stopifnot(
-        is.character(to),
-        length(to) == 1L,
-        is.character(from),
-        length(from) == 1L
-    )
-
     has_from <- from %in% names(object)
-    if (!has_from && !isTRUE(source_resolved)) {
-        resolved <- .pb_resolve_assay_from_log(object, from, name = "intensity")
-        if (is.null(resolved)) {
-            stop(
-                "Assay '",
-                from,
-                "' not found in object or operation log; cannot link."
-            )
-        }
-    }
-
-    target_exists <- to %in%
-        names(object) ||
-        (nrow(object@oplog) &&
-            any(as.character(object@oplog$to) == to))
-    if (is.null(retry_status)) {
-        retry_status <- "available"
-    }
-    if (target_exists && identical(retry_status, "available")) {
-        if (is.null(step) || is.null(fun)) {
-            stop(
-                "Assay '",
-                to,
-                "' already exists (stored or unstored); its step and function ",
-                "are required to check for a repeated call.",
-                call. = FALSE
-            )
-        }
-        retry_status <- .pb_target_retry_status(
-            object = object,
-            to = to,
-            from = lineage_from,
-            data = assay(se, "intensity"),
-            step = step,
-            fun = fun,
-            params = params,
-            pkg = pkg
-        )
-        if (identical(retry_status, "stored_idempotent")) {
-            return(object)
-        }
-    }
 
     # Harmonize colData (throws if incompatible)
     se <- .pb_harmonize_colData(object, se, from_assay = from)
@@ -2027,10 +1673,6 @@ pb_as_wide <- function(
         metadata(object)$linked_last <- ok_link
     }
 
-    if (!(from %in% original_names) && from %in% names(object)) {
-        object <- object[names(object) != from]
-    }
-
     object
 }
 
@@ -2052,14 +1694,13 @@ pb_as_wide <- function(
     store = TRUE,
     new_level = NULL,
     to_override = NULL,
-    backend = c("auto", "memory", "hdf5"),
+    backend = "auto",
     hdf5_path = NULL,
     allow_unnamed_features = TRUE,
     allow_blank_identifiers = TRUE,
     validate_virtual_data = TRUE,
     record_link_status = TRUE
 ) {
-    backend <- match.arg(backend)
     to <- .pb_step_target_name(
         from = from,
         step = step,
@@ -2123,13 +1764,6 @@ pb_as_wide <- function(
                 se,
                 to = to,
                 from = from_data,
-                step = step,
-                fun = fun_name,
-                params = params,
-                pkg = fun_package,
-                lineage_from = from,
-                retry_status = retry_status,
-                source_resolved = !(from_data %in% names(object)),
                 record_link_status = record_link_status
             )
             saved_assay <- to
@@ -2151,6 +1785,35 @@ pb_as_wide <- function(
         assay = saved_assay,
         matrix = result_matrix,
         to = to
+    )
+}
+
+# Run one step on the matrix `m` of `assay`, read from `object` if `m` is NULL,
+# and check that it returns a numeric matrix.
+.pb_run_step <- function(object, assay, step, fun, params, m = NULL) {
+    invocation <- .pb_step_invocation(fun, step = step)
+    if (is.null(m)) {
+        m <- suppressMessages(pb_assay_matrix(object, assay = assay))
+    }
+    .pb_validate_matrix(m, paste0("Step '", step, "' input"))
+
+    params <- .pb_param_list(params)
+    call_params <- .pb_enrich_step_params(
+        object = object,
+        assay = assay,
+        fun = invocation$fun,
+        params = params,
+        sample_ids = colnames(m)
+    )
+    raw_result <- do.call(invocation$fun, c(list(m), call_params))
+    list(
+        invocation = invocation,
+        params = params,
+        input = m,
+        result = .pb_step_result_matrix_parts(
+            raw_result,
+            paste0("Step '", step, "' result")
+        )
     )
 }
 
@@ -2181,54 +1844,22 @@ pb_as_wide <- function(
     store = TRUE,
     new_level = NULL,
     to_override = NULL,
-    backend = c("auto", "memory", "hdf5"),
+    backend = "auto",
     hdf5_path = NULL,
     .base_m = NULL,
     from_data = from
 ) {
-    backend <- match.arg(backend)
     stopifnot(is(object, "ProBatchFeatures"))
-
-    invocation <- .pb_step_invocation(fun, step = step)
-    fun_name <- invocation$name
-    fun_package <- invocation$package
-    base_m <- if (!is.null(.base_m)) {
-        .base_m
-    } else {
-        suppressMessages(
-            pb_assay_matrix(object, assay = from_data)
-        )
-    }
-    .pb_validate_matrix(base_m, paste0("Step '", step, "' input"))
-
-    logged_params <- if (is.null(params)) {
-        list()
-    } else if (is.list(params)) {
-        params
-    } else {
-        list(params)
-    }
-    call_params <- .pb_enrich_step_params(
-        object = object,
-        assay = from_data,
-        fun = invocation$fun,
-        params = logged_params,
-        sample_ids = colnames(base_m)
-    )
-    raw_result <- do.call(invocation$fun, c(list(base_m), call_params))
-    result_parts <- .pb_step_result_matrix_parts(
-        raw_result,
-        paste0("Step '", step, "' result")
-    )
+    run <- .pb_run_step(object, from_data, step, fun, params, .base_m)
     .pb_finalize_step_result(
         object = object,
         from = from,
         step = step,
-        fun_name = fun_name,
-        fun_package = fun_package,
-        params = logged_params,
-        result_parts = result_parts,
-        source_matrix = base_m,
+        fun_name = run$invocation$name,
+        fun_package = run$invocation$package,
+        params = run$params,
+        result_parts = run$result,
+        source_matrix = run$input,
         from_data = from_data,
         store = store,
         new_level = new_level,
@@ -2241,6 +1872,22 @@ pb_as_wide <- function(
 # ---------------------------
 # Sequences / Pipelines
 # ---------------------------
+
+# An explicit final name must be a full assay name other than the source.
+.pb_check_final_name <- function(final_name, from) {
+    if (is.null(final_name)) {
+        return(invisible(NULL))
+    }
+    .pb_assay_parts(final_name, strict = TRUE)
+    if (identical(final_name, from)) {
+        stop(
+            "`final_name` conflicts with the source assay '",
+            from,
+            "'.",
+            call. = FALSE
+        )
+    }
+}
 
 #' Compute a pipeline and optionally store only the final result
 #' @md
@@ -2308,28 +1955,13 @@ pb_transform <- function(
 ) {
     backend <- match.arg(backend)
     stopifnot(is(object, "ProBatchFeatures"))
-    if (is.null(funs)) {
-        funs <- steps
-    }
-    if (is.null(params_list)) {
-        params_list <-
-            replicate(length(steps), list(), simplify = FALSE)
-    }
+    funs <- funs %||% steps
+    params_list <- params_list %||% rep(list(list()), length(steps))
     stopifnot(
         length(steps) == length(funs),
         length(steps) == length(params_list)
     )
-    if (!is.null(final_name)) {
-        .pb_assay_parts(final_name, strict = TRUE)
-        if (identical(final_name, from)) {
-            stop(
-                "`final_name` conflicts with the source assay '",
-                from,
-                "'.",
-                call. = FALSE
-            )
-        }
-    }
+    .pb_check_final_name(final_name, from)
 
     cur_from <- from
     cur_from_data <- from
@@ -2337,14 +1969,10 @@ pb_transform <- function(
 
     for (k in seq_along(steps)) {
         step <- steps[[k]]
-        fun <- funs[[k]]
-        par <- params_list[[k]]
-
-        step_label <- step
-        is_fast <- .pb_is_fast_step(step_label, fast_steps)
+        is_fast <- .pb_is_fast_step(step, fast_steps)
         is_final <- k == length(steps)
         # Only "log"/"log2" are treated as ephemeral fast steps by default.
-        is_ephemeral_fast <- is_fast && step_label %in% c("log", "log2")
+        is_ephemeral_fast <- is_fast && step %in% c("log", "log2")
         store_this <- if (store_intermediate) {
             TRUE
         } else if (is_ephemeral_fast) {
@@ -2357,16 +1985,15 @@ pb_transform <- function(
             TRUE
         }
 
-        use_final_name <- k == length(steps) && !is.null(final_name)
         out <- .pb_apply_step(
             object = object,
             from = cur_from,
-            step = step_label,
-            fun = fun,
-            params = par,
+            step = step,
+            fun = funs[[k]],
+            params = params_list[[k]],
             store = store_this,
             new_level = level,
-            to_override = if (use_final_name) final_name else NULL,
+            to_override = if (is_final) final_name,
             backend = backend,
             hdf5_path = hdf5_path,
             .base_m = base_m,
@@ -2479,17 +2106,7 @@ pb_materialize_step_result <- function(
     if (!is.list(params)) {
         stop("`params` must be a list.", call. = FALSE)
     }
-    if (!is.null(final_name)) {
-        .pb_assay_parts(final_name, strict = TRUE)
-        if (identical(final_name, from)) {
-            stop(
-                "`final_name` conflicts with the source assay '",
-                from,
-                "'.",
-                call. = FALSE
-            )
-        }
-    }
+    .pb_check_final_name(final_name, from)
 
     resolution <- .pb_resolve_step(step, require_available = FALSE)
     source <- .pb_assay_payload(object, assay_name = from, name = "intensity")
@@ -2548,13 +2165,8 @@ pb_eval <- function(
     params_list = NULL
 ) {
     stopifnot(is(object, "ProBatchFeatures"))
-    if (is.null(funs)) {
-        funs <- steps
-    }
-    if (is.null(params_list)) {
-        params_list <-
-            replicate(length(steps), list(), simplify = FALSE)
-    }
+    funs <- funs %||% steps
+    params_list <- params_list %||% rep(list(list()), length(steps))
     stopifnot(
         length(steps) == length(funs),
         length(steps) == length(params_list)
@@ -2562,36 +2174,22 @@ pb_eval <- function(
 
     m <- pb_assay_matrix(object, from)
     for (k in seq_along(steps)) {
-        invocation <- .pb_step_invocation(funs[[k]], step = steps[[k]])
-        .pb_validate_matrix(m, paste0("Step '", steps[[k]], "' input"))
-        logged_params <- if (is.null(params_list[[k]])) {
-            list()
-        } else if (is.list(params_list[[k]])) {
-            params_list[[k]]
-        } else {
-            list(params_list[[k]])
-        }
-        call_params <- .pb_enrich_step_params(
-            object = object,
-            assay = from,
-            fun = invocation$fun,
-            params = logged_params,
-            sample_ids = colnames(m)
+        run <- .pb_run_step(
+            object,
+            from,
+            steps[[k]],
+            funs[[k]],
+            params_list[[k]],
+            m
         )
-        raw_result <- do.call(invocation$fun, c(list(m), call_params))
-        result_parts <- .pb_step_result_matrix_parts(
-            raw_result,
-            paste0("Step '", steps[[k]], "' result")
-        )
-        next_m <- .pb_adapter_validate_output(
-            result_parts$data,
+        m <- .pb_adapter_validate_output(
+            run$result$data,
             input_matrix = m,
             missing = "keep",
             samples = "exact",
             allow_unnamed_features = TRUE,
             allow_blank_identifiers = TRUE
         )
-        m <- next_m
     }
     m
 }
@@ -2745,16 +2343,10 @@ pb_add_level <- function(
     stopifnot(is(object, "ProBatchFeatures"))
     backend <- match.arg(backend)
     map_strategy <- match.arg(map_strategy)
-    .pb_assay_parts(from, strict = TRUE)
 
     # ----- Determine target assay name -----
-    from_parts <- strsplit(from, "::", fixed = TRUE)[[1]]
-    from_pipeline <- if (length(from_parts) >= 2) from_parts[2] else "raw"
-    pipeline <- to_pipeline %||% from_pipeline
-    if (!is.null(name)) {
-        .pb_assay_parts(name, strict = TRUE)
-    }
-    to <- if (!is.null(name)) name else .pb_assay_name(to_level, pipeline)
+    from_pipeline <- .pb_assay_parts(from, strict = TRUE)$pipeline
+    to <- name %||% .pb_assay_name(to_level, to_pipeline %||% from_pipeline)
     .pb_assay_parts(to, strict = TRUE)
 
     # ----- Build SE for new_matrix and align samples to 'from' assay -----
@@ -2786,7 +2378,6 @@ pb_add_level <- function(
     r_to <- rownames(m)
     one_to_one <- identical(r_from, r_to)
     virtual_target <- !(to %in% names(object)) &&
-        nrow(object@oplog) &&
         any(as.character(object@oplog$to) == to)
     if (virtual_target) {
         stop(
@@ -2812,16 +2403,7 @@ pb_add_level <- function(
             stop("`mapping_df` must have unique column names.", call. = FALSE)
         }
         mapping_id_args <- list(from_id = from_id, to_id = to_id)
-        invalid_id_arg <- vapply(
-            mapping_id_args,
-            function(value) {
-                !is.character(value) ||
-                    length(value) != 1L ||
-                    is.na(value) ||
-                    !nzchar(value)
-            },
-            logical(1)
-        )
+        invalid_id_arg <- !vapply(mapping_id_args, .pb_is_string, logical(1))
         if (any(invalid_id_arg)) {
             stop(
                 "`",
@@ -2971,38 +2553,25 @@ pb_add_level <- function(
     object <- addAssay(object, se_new, name = to)
 
     # ----- Linking logic -----
-    # Case A: identical rownames -> 1:1 link
     if (one_to_one) {
+        # Case A: identical rownames -> 1:1 link
         object <- addAssayLinkOneToOne(object, from = from, to = to)
-        object <- .pb_add_log_entry(
+    } else {
+        # Case B: many-to-one (typical peptide->protein) using addAssayLink()
+        # on a variable written to rowData(from) and rowData(to).
+        rowData(object[[to]])[[link_var]] <- r_to
+        rowData(object[[from]])[[link_var]] <- parent_keys
+        object <- addAssayLink(
             object,
-            step = origin$step,
-            fun = origin$fun,
             from = from,
             to = to,
-            params = origin$params
+            varFrom = link_var,
+            varTo = link_var
         )
-        return(object)
     }
 
-    # Case B: many-to-one (typical peptide->protein) using addAssayLink()
-    # We need a variable present in rowData(from) and rowData(to) to match on.
-    # Write linking variables:
-    rowData(object[[to]])[[link_var]] <- r_to
-    rowData(object[[from]])[[link_var]] <- parent_keys
-
-    # Add the link by variable
-    object <- addAssayLink(
-        object,
-        from = from,
-        to = to,
-        varFrom = link_var,
-        varTo = link_var
-    )
-
     # ----- Log -----
-    # Log
-    object <- .pb_add_log_entry(
+    .pb_add_log_entry(
         object,
         step = origin$step,
         fun = origin$fun,
@@ -3010,22 +2579,14 @@ pb_add_level <- function(
         to = to,
         params = origin$params
     )
-    object
 }
 
-# Choose for each parent, following your 3-case policy
+# Choose the new-level feature of one source feature from its candidates
 .choose_target <- function(cands_raw, r_to, map_strategy) {
-    # Helper: exact presence among child rows
-    .has_child <- function(x) x %in% r_to
-
-    # Keep only exact candidates that exist as child rows,
-    # preserving original order
-    exact <- unique(cands_raw[.has_child(cands_raw)])
-
     if (map_strategy == "as_is") {
         # exactly one, and it must exist as a child row
         uniq <- unique(cands_raw)
-        if (length(uniq) != 1L || !.has_child(uniq)) {
+        if (length(uniq) != 1L || !uniq %in% r_to) {
             stop(
                 "map_strategy='as_is' requires exactly one match per feature; ",
                 "a feature has none or several."
@@ -3034,34 +2595,18 @@ pb_add_level <- function(
         return(uniq[[1]])
     }
 
-    if (map_strategy == "first") {
-        # strictly first exact candidate; no splitting fallback
-        if (length(exact)) {
-            return(exact[1])
-        }
-        return(NA_character_)
-    }
-
+    # Keep only exact candidates that exist as child rows,
+    # preserving original order
+    exact <- unique(cands_raw[cands_raw %in% r_to])
     if (map_strategy == "longest") {
-        # choose among exact groups only:
         # 1) max number of proteins (# of ';' + 1)
         # 2) tie-break by longer string
         # 3) tie-break by first occurrence in original order
-        if (length(exact)) {
-            nprot <- vapply(
-                exact,
-                function(s) {
-                    length(strsplit(s, ";", fixed = TRUE)[[1]])
-                },
-                integer(1)
-            )
-            ord <- order(-nprot, -nchar(exact), seq_along(exact))
-            return(exact[ord][1])
-        }
-        return(NA_character_)
+        nprot <- lengths(strsplit(exact, ";", fixed = TRUE))
+        exact <- exact[order(-nprot, -nchar(exact), seq_along(exact))]
     }
-
-    stop("Unknown map_strategy: ", map_strategy)
+    # "first": strictly first exact candidate; no splitting fallback
+    exact[1L]
 }
 
 # ---------------------------
@@ -3270,28 +2815,8 @@ pb_subset_samples <- function(
     if (!is(object, "ProBatchFeatures")) {
         stop("`object` must be a `ProBatchFeatures` object.", call. = FALSE)
     }
-    if (
-        !is.character(sample_id_col) ||
-            length(sample_id_col) != 1L ||
-            is.na(sample_id_col) ||
-            !nzchar(sample_id_col)
-    ) {
-        stop(
-            "`sample_id_col` must be a non-empty character scalar.",
-            call. = FALSE
-        )
-    }
-    if (
-        !is.character(subset_by) ||
-            length(subset_by) != 1L ||
-            is.na(subset_by) ||
-            !nzchar(subset_by)
-    ) {
-        stop(
-            "`subset_by` must be a non-empty character scalar.",
-            call. = FALSE
-        )
-    }
+    .pb_adapter_scalar_name(sample_id_col, "sample_id_col")
+    .pb_adapter_scalar_name(subset_by, "subset_by")
     if (missing(subset_values)) {
         stop("`subset_values` must be provided.", call. = FALSE)
     }

@@ -3,13 +3,20 @@
 .pb_step_records <- new.env(parent = emptyenv())
 .pb_step_aliases <- new.env(parent = emptyenv())
 
+# One non-missing, non-empty character value.
+.pb_is_string <- function(value) {
+    is.character(value) && length(value) == 1L && !is.na(value) && nzchar(value)
+}
+
+.pb_validate_flag <- function(value, argument) {
+    if (!is.logical(value) || length(value) != 1L || is.na(value)) {
+        stop("`", argument, "` must be TRUE or FALSE.", call. = FALSE)
+    }
+    value
+}
+
 .pb_registry_character_scalar <- function(value, argument) {
-    if (
-        !is.character(value) ||
-            length(value) != 1L ||
-            is.na(value) ||
-            !nzchar(value)
-    ) {
+    if (!.pb_is_string(value)) {
         stop(
             "`",
             argument,
@@ -438,9 +445,7 @@ pb_unregister_steps <- function(package, steps = NULL) {
 #' @export
 #' @md
 pb_list_steps <- function(pattern = NULL, details = FALSE, available = NULL) {
-    if (!is.logical(details) || length(details) != 1L || is.na(details)) {
-        stop("`details` must be TRUE or FALSE.", call. = FALSE)
-    }
+    .pb_validate_flag(details, "details")
     if (!is.null(pattern)) {
         pattern <- .pb_registry_character_scalar(pattern, "pattern")
     }
@@ -541,15 +546,8 @@ pb_list_steps <- function(pattern = NULL, details = FALSE, available = NULL) {
 #' @export
 #' @md
 pb_has_step <- function(name, available = FALSE) {
-    if (!is.logical(available) || length(available) != 1L || is.na(available)) {
-        stop("`available` must be TRUE or FALSE.", call. = FALSE)
-    }
-    if (
-        !is.character(name) ||
-            length(name) != 1L ||
-            is.na(name) ||
-            !nzchar(name)
-    ) {
+    .pb_validate_flag(available, "available")
+    if (!.pb_is_string(name)) {
         return(FALSE)
     }
 
@@ -569,13 +567,7 @@ pb_has_step <- function(name, available = FALSE) {
     require_available = TRUE
 ) {
     package <- .pb_expected_step_package(package)
-    if (
-        !is.logical(require_available) ||
-            length(require_available) != 1L ||
-            is.na(require_available)
-    ) {
-        stop("`require_available` must be TRUE or FALSE.", call. = FALSE)
-    }
+    .pb_validate_flag(require_available, "require_available")
 
     if (is.function(name)) {
         inferred_package <- .pb_infer_step_package(name)
@@ -669,29 +661,15 @@ pb_has_step <- function(name, available = FALSE) {
     )
 }
 
-.pb_get_step_fun <- function(fun_or_name, use_registry = TRUE) {
+# A function that is not a registered step: itself, or the Core or base
+# function of that exact name, for pipelines that predate step registration.
+.pb_get_step_fun <- function(fun_or_name) {
     if (is.function(fun_or_name)) {
         return(fun_or_name)
     }
-    if (
-        isTRUE(use_registry) &&
-            is.character(fun_or_name) &&
-            length(fun_or_name) == 1L &&
-            !is.na(fun_or_name) &&
-            nzchar(fun_or_name) &&
-            pb_has_step(fun_or_name)
-    ) {
-        return(.pb_resolve_step(fun_or_name)$fun)
-    }
-
-    # Preserve direct exact-name Core and base-function lookup for existing
-    # pipelines whose functions predate provider registration.
     core_namespace <- topenv(environment())
     if (
-        is.character(fun_or_name) &&
-            length(fun_or_name) == 1L &&
-            !is.na(fun_or_name) &&
-            nzchar(fun_or_name) &&
+        .pb_is_string(fun_or_name) &&
             exists(fun_or_name, envir = core_namespace, inherits = FALSE)
     ) {
         return(get(fun_or_name, envir = core_namespace, inherits = FALSE))
