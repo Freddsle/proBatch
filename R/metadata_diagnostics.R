@@ -56,7 +56,6 @@ find_duplicated_columns <- function(x, ...) {
 #' @method find_duplicated_columns default
 #' @export
 find_duplicated_columns.default <- function(x, ...) {
-    ##### changed: deduplicated with .pb_metadata_df()
     info <- .pb_metadata_df(x)
     x <- info$df
     if (ncol(x) < 2L) {
@@ -146,7 +145,6 @@ metadata_column_summary <- function(x, ...) {
 #' @method metadata_column_summary default
 #' @export
 metadata_column_summary.default <- function(x, sort = TRUE, ...) {
-    ##### changed: deduplicated with .pb_metadata_df()
     info <- .pb_metadata_df(x)
     x <- info$df
     if (!ncol(x)) {

@@ -202,7 +202,6 @@ pb_zeroIsNA <- function(object, pbf_name = names(object), ..., force = FALSE) {
     stopifnot(is(object, "ProBatchFeatures"))
     assays <- .pb_require_materialised_assays(object, pbf_name)
     params <- .pb_collect_missing_params(list(...), forbidden = "i")
-    ##### changed: deduplicated with .pb_apply_missing_qf_step()
     .pb_apply_missing_qf_step(
         object = object,
         assays = assays,
