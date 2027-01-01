@@ -970,6 +970,8 @@ plot_single_feature(
 )
 ```
 
+Set `stat = "means"` to center by means instead.
+
 #### ComBat
 
 ComBat adjusts batch effects using parametric or non-parametric empirical

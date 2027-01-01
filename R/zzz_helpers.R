@@ -32,6 +32,16 @@
         label = "Median normalization"
     )
     register_core_step(
+        "centerFeatureMedians",
+        .center_matrix_step("medians"),
+        label = "Per-batch median centering"
+    )
+    register_core_step(
+        "centerFeatureMeans",
+        .center_matrix_step("means"),
+        label = "Per-batch mean centering"
+    )
+    register_core_step(
         "combat",
         .combat_matrix_step,
         label = "ComBat batch correction"

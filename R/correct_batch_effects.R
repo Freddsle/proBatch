@@ -154,7 +154,8 @@ NULL
 #' @md
 #' @description Centers each feature *within each batch* to the global
 #' location (median/mean) of that feature. Works for long-data
-#' frames and wide matrices.
+#' frames and wide matrices. For a `ProBatchFeatures` object, use the steps
+#' `"centerFeatureMedians"` and `"centerFeatureMeans"` in [pb_transform()].
 #'
 #' @inheritParams correct_batch_effects
 #' @param x Either a long data.frame or a numeric matrix (features in rows,
@@ -1795,6 +1796,45 @@ run_ComBat_core <- function(
             )
         }
     )
+}
+
+# The step that centers features within batches; `stat` as in
+# center_feature_batch().
+.center_matrix_step <- function(stat) {
+    function(
+        data_matrix,
+        sample_annotation,
+        batch_col = "MS_batch",
+        sample_id_col = NULL,
+        fill_the_missing = "error",
+        fill_value = NULL
+    ) {
+        .run_matrix_method(
+            data_matrix,
+            sample_annotation,
+            sample_id_col = sample_id_col,
+            fill_the_missing = fill_the_missing,
+            fill_value = fill_value,
+            missing_warning = paste0(
+                "Centering received missing values under ",
+                "fill_the_missing = \"error\"; use \"keep\" to center the ",
+                "observed values, or choose \"drop_features\"/\"fill\"."
+            ),
+            method_fun = function(data_matrix, sample_annotation) {
+                # the annotation is aligned to the columns at this point
+                sample_annotation$.sample_id <- colnames(data_matrix)
+                center_feature_batch(
+                    data_matrix,
+                    sample_annotation,
+                    format = "wide",
+                    stat = stat,
+                    sample_id_col = ".sample_id",
+                    batch_col = batch_col,
+                    no_fit_imputed = FALSE
+                )
+            }
+        )
+    }
 }
 
 .removeBatchEffect_matrix_step <- function(

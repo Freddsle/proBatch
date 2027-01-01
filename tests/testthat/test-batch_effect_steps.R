@@ -180,6 +180,38 @@ test_that("medianNorm step handles fill_the_missing via pb_transform", {
     ))
 })
 
+test_that("centering steps match center_feature_batch and keep missing values", {
+    fixture <- pb_test_limma_details_fixture()
+    stats <- c(centerFeatureMedians = "medians", centerFeatureMeans = "means")
+    for (step in names(stats)) {
+        centered <- pb_transform(
+            fixture$object,
+            from = "feature::raw",
+            steps = step,
+            params_list = list(list(
+                batch_col = "MS_batch",
+                fill_the_missing = "keep"
+            ))
+        )
+        values <- pb_assay_matrix(
+            centered,
+            paste0("feature::", step, "_on_raw")
+        )
+
+        expect_equal(
+            values,
+            center_feature_batch(
+                fixture$input,
+                fixture$annotation,
+                format = "wide",
+                stat = stats[[step]],
+                no_fit_imputed = FALSE
+            )
+        )
+        expect_identical(is.na(values), is.na(fixture$input))
+    }
+})
+
 test_that("pb_transform applies loessLimmaRBE step via registry", {
     pbf <- pb_test_two_batches(12)
     params <- list(

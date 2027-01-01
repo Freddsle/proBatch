@@ -532,6 +532,13 @@ remain.
 
 ## Step 4 - batch effect correction
 
+`pb_list_steps()` accepts a search pattern, here for the steps that correct
+batch effects. Any of them can be run with `pb_transform()`:
+
+```{r list_correction_steps}
+pb_list_steps("centering|correction")
+```
+
 We use two of the batch effect correction methods available in proBatch:
 `combat` (`ComBat` [@Johnson2006] from **sva**), and
 `limmaRBE` (`removeBatchEffect()` from **limma**
