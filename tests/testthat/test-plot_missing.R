@@ -951,3 +951,48 @@ test_that("plot_NA_frequency.ProBatchFeatures facets assays", {
 
     expect_identical(plot_NA_frequency(pbf_multi)$data, frequency_plot$data)
 })
+
+
+test_that("plot_NA_upset.default counts features by the groups that detect them", {
+    skip_if_not_installed("ggupset")
+    upset <- function(...) {
+        plot_NA_upset(
+            toy_matrix,
+            sample_annotation = toy_sa,
+            color_by = "Condition",
+            ...
+        )
+    }
+    counts <- function(plot) {
+        setNames(plot$data$count, gsub("\x1f", "+", plot$data$combination))
+    }
+
+    all_combinations <- upset()
+    expect_identical(counts(all_combinations), c("A+B" = 2L, B = 1L))
+    expect_null(all_combinations$labels$caption)
+    expect_mapequal(
+        counts(upset(min_fraction = 0.75)),
+        c("A+B" = 1L, A = 1L, B = 1L)
+    )
+    expect_identical(
+        upset(n_intersections = 1)$labels$caption,
+        "1 of 2 combinations, 2 of 3 features"
+    )
+})
+
+test_that("plot_NA_upset.ProBatchFeatures plots all assays in object order", {
+    skip_if_not_installed("ggupset")
+    local_mocked_bindings(
+        .pb_arrange_plot_list = function(plot_list, ...) plot_list
+    )
+    plots <- plot_NA_upset(pbf_multi, color_by = "Condition")
+
+    expect_identical(
+        lapply(plots, function(plot) plot$labels$title),
+        as.list(names(pbf_multi))
+    )
+    expect_identical(
+        lapply(plots, function(plot) plot$data$count),
+        list(c(2L, 1L), c(2L, 1L))
+    )
+})

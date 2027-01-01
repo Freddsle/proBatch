@@ -65,6 +65,7 @@ Suggests:
     BiocStyle,
     cowplot,
     ggplotify,
+    ggupset,
     knitr,
     rmarkdown,
     devtools,

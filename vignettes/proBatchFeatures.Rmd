@@ -291,6 +291,18 @@ features observed in one lab or in four labs. Proteins are more complete:
 `r sum(na_counts[["protein::raw"]]$nNArows$nNA == 0)` of
 `r nrow(pbf[["protein::raw"]])` protein groups are observed in every run.
 
+`plot_NA_upset()` shows in which combinations of labs the features are
+detected. Each bar counts the features observed in at least one run of every
+lab marked below it and in no run of the other labs:
+
+```{r plot_na_upset, fig.show='hold', fig.width=7, fig.height=3.4, fig.wide=TRUE}
+plot_NA_upset(
+    pbf,
+    pbf_name = c("peptide::raw", "protein::raw"),
+    color_by = "Lab" # annotation column that defines the groups
+)
+```
+
 `pb_groupfilterNA()` applies the missing-value threshold within groups of
 runs and keeps a feature that passes in at least one group, such as a protein
 observed in one condition only. By default (`mask_failing = TRUE`), values in

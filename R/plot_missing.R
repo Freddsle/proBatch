@@ -407,6 +407,199 @@ plot_grouped_NA_heatmap.ProBatchFeatures <- function(
     )
 }
 
+#' Plot an UpSet plot of the features detected in each sample group
+#'
+#' Count the features by the combination of sample groups in which they are
+#' detected. For the observed proportions of each feature, see
+#' [plot_grouped_NA_heatmap()].
+#'
+#' @inheritParams plot_NA_heatmap
+#' @param color_by One or more column names in `sample_annotation` that define
+#'   the sample groups.
+#' @param min_fraction Smallest proportion of observed values, from 0 to 1, at
+#'   which a feature counts as detected in a group. With the default, `0`, one
+#'   observed value is enough. Features detected in no group have a bar without
+#'   dots.
+#' @param n_intersections Number of combinations to show, starting with the most
+#'   frequent one. If this leaves any out, a caption says how many combinations
+#'   and features are shown.
+#' @param fill Colour of the bars.
+#' @param main Optional title. For several assays, a vector with one title per
+#'   assay; the default is the assay names.
+#' @param ... Additional arguments are currently ignored.
+#'
+#' @return A `ggplot` object. Several assays are arranged in one plot.
+#'
+#' @examples
+#' missing_matrix <- matrix(
+#'     seq_len(24),
+#'     nrow = 6,
+#'     dimnames = list(
+#'         paste0("feature_", seq_len(6)),
+#'         paste0("sample_", seq_len(4))
+#'     )
+#' )
+#' missing_matrix[1:2, 1:2] <- NA
+#' sample_annotation <- data.frame(
+#'     condition = rep(c("control", "treated"), each = 2),
+#'     row.names = colnames(missing_matrix)
+#' )
+#' if (requireNamespace("ggupset", quietly = TRUE)) {
+#'     plot_NA_upset(
+#'         missing_matrix,
+#'         sample_annotation = sample_annotation,
+#'         color_by = "condition"
+#'     )
+#' }
+#' @export
+plot_NA_upset <- function(x, ...) UseMethod("plot_NA_upset")
+
+#' @rdname plot_NA_upset
+#' @method plot_NA_upset default
+#' @export
+plot_NA_upset.default <- function(
+    x,
+    sample_annotation = NULL,
+    sample_id_col = NULL,
+    color_by = NULL,
+    min_fraction = 0,
+    n_intersections = 10,
+    fill = "#2A78D6",
+    main = NULL,
+    ...
+) {
+    if (!requireNamespace("ggupset", quietly = TRUE)) {
+        stop(
+            "Package 'ggupset' is required for plot_NA_upset(); install it ",
+            "with install.packages('ggupset').",
+            call. = FALSE
+        )
+    }
+
+    if (is(x, "SummarizedExperiment") && is.null(sample_annotation)) {
+        sample_annotation <- as.data.frame(colData(x))
+    }
+    data_matrix <- .pb_coerce_missing_plot_matrix(x)
+    if (is.null(data_matrix)) {
+        return(ggplot())
+    }
+
+    grouped <- .pb_group_missing_matrix(
+        data_matrix = data_matrix,
+        sample_annotation = sample_annotation,
+        sample_id_col = sample_id_col,
+        color_by = color_by,
+        drop_complete = FALSE
+    )
+    groups <- grouped$annotation$.group_key
+    min_fraction <- .pb_validate_embedding_number(
+        min_fraction,
+        "min_fraction",
+        lower = 0,
+        upper = 1
+    )
+    detected <- grouped$matrix > 0 & grouped$matrix >= min_fraction
+
+    # ggupset splits the axis labels at `sep` to draw the dots.
+    sep <- "\x1f"
+    combinations <- apply(detected, 1L, function(in_group) {
+        paste(groups[in_group], collapse = sep)
+    })
+    counts <- sort(table(combinations), decreasing = TRUE)
+    shown <- head(counts, n_intersections)
+    counts_df <- data.frame(
+        combination = factor(names(shown), levels = names(shown)),
+        count = as.integer(shown)
+    )
+    caption <- if (length(shown) < length(counts)) {
+        sprintf(
+            "%d of %d combinations, %d of %d features",
+            length(shown),
+            length(counts),
+            sum(shown),
+            sum(counts)
+        )
+    }
+
+    ggplot(counts_df, aes(x = .data$combination, y = .data$count)) +
+        geom_col(fill = fill, width = 0.62) +
+        geom_text(aes(label = .data$count), vjust = -0.45, size = 3) +
+        scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+        labs(
+            title = main,
+            x = NULL,
+            y = "Number of Features",
+            caption = caption
+        ) +
+        theme_minimal() +
+        theme(
+            panel.grid.major.x = element_blank(),
+            panel.grid.minor = element_blank()
+        ) +
+        ggupset::axis_combmatrix(sep = sep, levels = groups) +
+        ggupset::theme_combmatrix(
+            combmatrix.panel.striped_background = FALSE
+        )
+}
+
+#' @rdname plot_NA_upset
+#' @method plot_NA_upset ProBatchFeatures
+#' @export
+plot_NA_upset.ProBatchFeatures <- function(
+    x,
+    pbf_name = NULL,
+    color_by = NULL,
+    sample_id_col = NULL,
+    min_fraction = 0,
+    n_intersections = 10,
+    fill = "#2A78D6",
+    main = NULL,
+    nrow = NULL,
+    ncol = NULL,
+    ...
+) {
+    object <- x
+    assays <- .pb_assays_to_plot(object, pbf_name)
+    sample_annotation <- .pb_prepare_missing_heatmap_sample_annotation(
+        object = object,
+        assays = assays,
+        sample_id_col = sample_id_col
+    )
+
+    collected <- .pb_collect_missing_assay_data(
+        object,
+        assays,
+        function(data_matrix, assay_nm) data_matrix
+    )
+    keep <- collected$keep
+    if (!any(keep)) {
+        warning("No features available for the requested assays.")
+        return(ggplot())
+    }
+
+    plots <- Map(
+        plot_NA_upset.default,
+        collected$df_list[keep],
+        main = .pb_resolve_titles(assays, main, default_fun = identity)[keep],
+        MoreArgs = list(
+            sample_annotation = sample_annotation,
+            color_by = color_by,
+            min_fraction = min_fraction,
+            n_intersections = n_intersections,
+            fill = fill
+        )
+    )
+    layout <- .pb_missing_layout(length(plots), nrow = nrow, ncol = ncol)
+
+    # Parentheses make the invisible result print as other ggplots do.
+    (.pb_arrange_plot_list(
+        plots,
+        convert_fun = ggplotGrob,
+        draw = FALSE,
+        plot_ncol = layout$ncol
+    ))
+}
+
 #' Plot intensity density by missingness
 #'
 #' Compare the distribution of average intensities between features with and
@@ -959,11 +1152,11 @@ plot_NA_frequency.ProBatchFeatures <- function(
         color_by = color_by,
         sample_order = colnames(data_matrix),
         empty_message = paste(
-            "Grouped missingness heatmaps require one or more metadata",
+            "Grouped missing-value plots require one or more metadata",
             "columns in `color_by`."
         ),
         sample_message = paste(
-            "Grouped missingness heatmaps require unique, non-missing",
+            "Grouped missing-value plots require unique, non-missing",
             "sample column names."
         )
     )
