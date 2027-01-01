@@ -779,25 +779,22 @@
     ) {
         internal_feature_id_col <- paste0(internal_feature_id_col, "_")
     }
-    df_long <- matrix_to_long(
+    data_matrix <- .pb_check_matrix_samples(
         data_matrix,
-        feature_id_col = internal_feature_id_col,
-        sample_id_col = sample_id_col
-    )
-    check_call <- utils::modifyList(
-        list(
-            sample_annotation = sample_annotation,
-            sample_id_col = sample_id_col,
-            df_long = df_long,
-            merge = FALSE
-        ),
-        check_args
-    )
-    df_long <- do.call(check_sample_consistency, check_call)
-    data_matrix <- long_to_matrix(
-        df_long,
-        feature_id_col = internal_feature_id_col,
-        sample_id_col = sample_id_col
+        sample_id_col,
+        check = function(df_long) {
+            check_call <- utils::modifyList(
+                list(
+                    sample_annotation = sample_annotation,
+                    sample_id_col = sample_id_col,
+                    df_long = df_long,
+                    merge = FALSE
+                ),
+                check_args
+            )
+            do.call(check_sample_consistency, check_call)
+        },
+        feature_id_col = internal_feature_id_col
     )
 
     sample_ids <- colnames(data_matrix)
@@ -815,6 +812,43 @@
         data_matrix = data_matrix,
         sample_annotation = annotation,
         sample_ids = sample_ids
+    )
+}
+
+# Run `check`, a call of check_sample_consistency(), on the sample IDs of a
+# matrix and return the matrix. Only input other than a numeric matrix with row
+# and column names is converted to long format and back.
+.pb_check_matrix_samples <- function(
+    data_matrix,
+    sample_id_col,
+    check,
+    feature_id_col = "peptide_group_label"
+) {
+    if (
+        !is.matrix(data_matrix) ||
+            !is.numeric(data_matrix) ||
+            is.null(rownames(data_matrix)) ||
+            is.null(colnames(data_matrix))
+    ) {
+        df_long <- matrix_to_long(
+            data_matrix,
+            feature_id_col = feature_id_col,
+            sample_id_col = sample_id_col
+        )
+        return(long_to_matrix(
+            check(df_long),
+            feature_id_col = feature_id_col,
+            sample_id_col = sample_id_col
+        ))
+    }
+    .pb_validate_identifiers(rownames(data_matrix), "`data_matrix` rows")
+    .pb_validate_identifiers(colnames(data_matrix), "`data_matrix` columns")
+    check(stats::setNames(data.frame(colnames(data_matrix)), sample_id_col))
+    # as after the conversion: no attribute but the row and column names
+    matrix(
+        data_matrix,
+        nrow(data_matrix),
+        dimnames = unname(dimnames(data_matrix))
     )
 }
 

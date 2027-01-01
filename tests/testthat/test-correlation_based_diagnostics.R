@@ -149,6 +149,7 @@ test_that("calculate_sample_corr_distribution", {
     pb_test_load_example_data()
 
     matrix_test <- example_proteome_matrix[1:20, ]
+    matrix_test[, 1] <- NA
     corr_distribution <- calculate_sample_corr_distr(
         data_matrix = matrix_test,
         repeated_samples = NULL,
@@ -159,6 +160,8 @@ test_that("calculate_sample_corr_distribution", {
     )
 
     expect_s3_class(corr_distribution, "data.frame")
+    # Pairs without a correlation are kept
+    expect_equal(nrow(corr_distribution), choose(ncol(matrix_test), 2))
 
     sample_cols <- paste("FullRunName", seq_len(2), sep = "_")
 
@@ -374,7 +377,7 @@ test_that("plot_sample_corr_heatmap() supports explicit PBF assay selection", {
     )
 })
 
-test_that("calculate_peptide_corr_distr() supports explicit PBF assay selection", {
+test_that("calculate_peptide_corr_distr() handles PBF assays and repeated annotation IDs", {
     fixture <- make_corr_pbf_fixture()
     pbf <- fixture$pbf
     peptide_ann <- fixture$peptide_ann
@@ -407,6 +410,35 @@ test_that("calculate_peptide_corr_distr() supports explicit PBF assay selection"
         protein_col = "Gene"
     )
     expect_equal(corr_raw$correlation, corr_raw_expected$correlation)
+
+    # p1 has two proteins, p10 is not annotated, and p3 has no values
+    data_matrix <- rbind(
+        p2 = c(1, 2, 3, 4),
+        p10 = c(1, 3, 2, 4),
+        p3 = NA,
+        p1 = c(4, 3, 2, 1)
+    )
+    annotation <- data.frame(
+        peptide_group_label = c("p1", "p2", "p3", "p1"),
+        ProteinName = c("A", "A", "A", "B")
+    )
+    expect_equal(
+        calculate_peptide_corr_distr(data_matrix, annotation),
+        data.frame(
+            peptide_group_label_2 = c("p1", "p1", "p1", "p1", "p10"),
+            peptide_group_label_1 = c("p10", "p10", "p2", "p2", "p2"),
+            correlation = c(-0.8, -0.8, -1, -1, 0.8),
+            ProteinName1 = c(NA, NA, "A", "A", "A"),
+            ProteinName2 = c("A", "B", "A", "B", NA),
+            same_protein = c(
+                NA,
+                NA,
+                "same protein",
+                "different proteins",
+                NA
+            )
+        )
+    )
 })
 
 test_that("plot_peptide_corr_distribution() supports explicit PBF assay selection", {

@@ -150,20 +150,15 @@ pb_match_identifiers <- function(
         paste0(context, " sample identifiers"),
         require_unique = FALSE
     )
-    keys <- data.frame(
-        feature = feature_ids,
-        sample = sample_ids,
-        stringsAsFactors = FALSE
-    )
-    duplicate_keys <- duplicated(keys)
-    if (any(duplicate_keys)) {
-        examples <- unique(keys[duplicate_keys, , drop = FALSE])
-        examples <- examples[seq_len(min(10L, nrow(examples))), , drop = FALSE]
+    keys <- .pb_long_key_cells(feature_ids, sample_ids)
+    duplicates <- unique(keys$cell[duplicated(keys$cell)])
+    if (length(duplicates)) {
+        examples <- match(utils::head(duplicates, 10L), keys$cell)
         stop(
             context,
             " contains duplicate feature/sample keys: ",
             paste(
-                paste0(examples$feature, "/", examples$sample),
+                paste0(feature_ids[examples], "/", sample_ids[examples]),
                 collapse = ", "
             ),
             ". Supply one value per feature/sample pair.",
@@ -171,5 +166,19 @@ pb_match_identifiers <- function(
         )
     }
 
-    invisible(value)
+    invisible(keys)
+}
+
+# Features and samples in order of first appearance, and the cell of each row
+# in their matrix. Rows with the same feature/sample key share a cell.
+.pb_long_key_cells <- function(feature_ids, sample_ids) {
+    features <- unique(feature_ids)
+    samples <- unique(sample_ids)
+    list(
+        features = features,
+        samples = samples,
+        cell = (match(sample_ids, samples) - 1) *
+            length(features) +
+            match(feature_ids, features)
+    )
 }

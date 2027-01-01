@@ -104,11 +104,11 @@ test_that("center_feature_batch validates wide inputs by sample identity", {
         fixed = TRUE
     )
 
-    expect_true(is.matrix(centered))
-    expect_identical(dim(centered), dim(data_matrix))
-    expect_setequal(colnames(centered), colnames(data_matrix))
     # NA, not NaN, because f1 has no value in batch b2
-    expect_identical(centered["f1", "s2"], NA_real_)
+    expect_identical(
+        centered,
+        matrix(c(1, 3.5, NA, 3.5), 2, dimnames = dimnames(data_matrix))
+    )
 
     expect_error(
         center_feature_batch(
@@ -501,6 +501,7 @@ test_that("removeBatchEffect maps keep, drop, and fill missing outcomes", {
         Feature = rep(rownames(data_matrix), times = ncol(data_matrix)),
         FullRunName = rep(colnames(data_matrix), each = nrow(data_matrix)),
         Intensity = as.vector(data_matrix),
+        order = 1:8,
         stringsAsFactors = FALSE
     )
 
@@ -529,7 +530,7 @@ test_that("removeBatchEffect maps keep, drop, and fill missing outcomes", {
         fill_the_missing = "keep"
     ))
     kept_long <- expect_silent(correct_with_removeBatchEffect(
-        df_long,
+        df_long[8:1, ],
         annotation,
         feature_id_col = "Feature",
         format = "long",
@@ -538,6 +539,8 @@ test_that("removeBatchEffect maps keep, drop, and fill missing outcomes", {
 
     expect_identical(kept_wide, data_matrix)
     expect_equal(sum(is.na(kept_long$Intensity)), 1L)
+    # rows by feature, then sample; other columns are kept
+    expect_identical(kept_long$order, c(1L, 3L, 5L, 7L, 2L, 4L, 6L, 8L))
 
     dropped <- pb_test_expect_warnings(
         correct_with_removeBatchEffect(

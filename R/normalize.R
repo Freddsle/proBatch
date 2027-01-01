@@ -167,7 +167,7 @@ quantile_normalize_df <- function(
         rename(!!(old_measure_col) := !!(sym(measure_col)))
 
     normalized_df <- normalized_df %>%
-        merge(
+        .pb_merge_long(
             df_long %>%
                 select(
                     -one_of(setdiff(

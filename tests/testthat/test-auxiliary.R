@@ -19,6 +19,17 @@ test_that("long_conversion_to_matrix", {
         c("10062_NVGVSFYADKPEVTQEQK_3", "10063_NVGVSFYADKPEVTQEQKK_3")
     )
     expect_equal(ncol(proteome_matrix), nrow(proteome) / 2)
+
+    # identifiers in order of first appearance; a column name with a space
+    unsorted <- proteome[rev(seq_len(nrow(proteome))), ]
+    names(unsorted)[names(unsorted) == "FullRunName"] <- "Run name"
+    expect_identical(
+        long_to_matrix(unsorted, sample_id_col = "Run name"),
+        proteome_matrix[
+            unique(unsorted$peptide_group_label),
+            unique(unsorted$`Run name`)
+        ]
+    )
 })
 
 test_that("long conversion rejects duplicate feature/sample keys", {

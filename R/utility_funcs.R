@@ -41,6 +41,19 @@
 }
 
 
+# merge() of two long tables by their identifier columns, done as a join: the
+# same rows in the same order, in a plain data frame. As in merge(), the order
+# follows the locale. The identifiers of `x` are character.
+.pb_merge_long <- function(x, y, by) {
+    y <- as.data.frame(y)
+    y[by] <- lapply(y[by], as.character)
+    merged <- as.data.frame(inner_join(x, y, by = by))
+    ranks <- lapply(merged[by], function(ids) match(ids, sort(unique(ids))))
+    merged <- merged[do.call(order, unname(ranks)), , drop = FALSE]
+    rownames(merged) <- NULL
+    merged
+}
+
 #' Check if sample annotation is consistent with data matrix and join the two
 #'
 #' @inheritParams proBatch

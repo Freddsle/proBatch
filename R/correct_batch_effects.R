@@ -161,7 +161,7 @@ NULL
 #'   samples in columns), depending on `format`.
 #' @param format One of `"long"` or `"wide"`. `"long"` expects a data.frame
 #'   with columns `sample_id_col`, `feature_id_col`, `measure_col`. `"wide"`
-#'   expects a numeric matrix and uses `matrix_to_long()` / `long_to_matrix()`.
+#'   expects a numeric matrix.
 #' @param stat One of `"medians"` or `"means"`. Aliases `"median"`/`"mean"`
 #'   are accepted.
 #' @param keep_all Passed to `subset_keep_cols()` for long
@@ -174,8 +174,7 @@ NULL
 #' @return If `format = "long"`, a data.frame; if `format = "wide"`, a matrix.
 #'
 #' @details
-#' For `"wide"`, conversion uses `matrix_to_long()` / `long_to_matrix()`. For
-#' `"long"`, the function adds `"preBatchCorr_[measure_col]"`
+#' For `"long"`, the function adds `"preBatchCorr_[measure_col]"`
 #' and the diagnostic columns:
 #' - for medians: `median_batch`, `median_global`, `diff_medians`
 #' - for means:   `mean_batch`,   `mean_global`,   `diff_means`
@@ -257,7 +256,18 @@ center_feature_batch <- function(
                 "Not all matrix column names found in sample_annotation[[sample_id_col]]."
             )
         }
-        # Convert wide -> long
+        if (!isTRUE(no_fit_imputed) || is.null(qual_col)) {
+            return(.center_matrix_by_batch(
+                x,
+                sample_annotation = sample_annotation,
+                sample_id_col = sample_id_col,
+                batch_col = batch_col,
+                stat = stat_in,
+                no_fit_imputed = no_fit_imputed,
+                qual_col = qual_col
+            ))
+        }
+        # Flags can only be a column of the annotation: convert wide -> long
         df_long <- matrix_to_long(
             data_matrix = x,
             feature_id_col = feature_id_col,
@@ -300,6 +310,60 @@ center_feature_batch <- function(
     corrected_long
 }
 
+# Center the rows of a matrix within the batches of its columns.
+.center_matrix_by_batch <- function(
+    x,
+    sample_annotation,
+    sample_id_col,
+    batch_col,
+    stat,
+    no_fit_imputed,
+    qual_col
+) {
+    features <- .pb_validate_identifiers(
+        rownames(x) %||% seq_len(nrow(x)),
+        "`data_matrix` rows"
+    )
+    samples <- .pb_validate_identifiers(colnames(x), "`data_matrix` columns")
+    df_long <- stats::setNames(data.frame(samples), sample_id_col)
+    annotation <- check_sample_consistency(
+        sample_annotation,
+        sample_id_col,
+        df_long,
+        batch_col,
+        order_col = NULL,
+        facet_col = NULL,
+        merge = TRUE
+    )
+    .check_batch_col(annotation, batch_col)
+    if (no_fit_imputed && is.null(qual_col)) {
+        warning(
+            "`qual_col` is NULL, setting `no_fit_imputed = FALSE`; imputed flags will be ignored."
+        )
+    }
+    summariser <- .center_summariser(stat)
+    location <- function(values) apply(values, 1L, summariser, na.rm = TRUE)
+    global <- location(x)
+    shift <- matrix(NA, nrow(x), ncol(x), dimnames = list(features, samples))
+    batches <- group_by(annotation, across(any_of(batch_col)))
+    for (columns in group_rows(batches)) {
+        shift[, columns] <- global - location(x[, columns, drop = FALSE])
+    }
+    # the values come first, as in long format: it decides between NA and NaN
+    as.vector(x) + shift
+}
+
+# Median or mean; like the median, the mean of no values is NA
+.center_summariser <- function(stat) {
+    switch(
+        stat,
+        median = median,
+        mean = function(x, na.rm) {
+            if (all(is.na(x))) NA_real_ else mean(x, na.rm = na.rm)
+        }
+    )
+}
+
 .center_feature_batch_df_core <- function(
     df_long,
     sample_annotation = NULL,
@@ -340,14 +404,7 @@ center_feature_batch <- function(
         no_fit_imputed <- FALSE
     }
 
-    # Choose location function; like the median, the mean of no values is NA
-    summariser <- switch(
-        stat,
-        median = median,
-        mean = function(x, na.rm) {
-            if (all(is.na(x))) NA_real_ else mean(x, na.rm = na.rm)
-        }
-    )
+    summariser <- .center_summariser(stat)
 
     # Optionally mask imputed values during inference
     tmp_col <- NULL
@@ -1454,7 +1511,11 @@ correct_batch_effects <- function(
     }
 
     key_cols <- c(feature_id_col, sample_id_col)
-    if (anyDuplicated(original_measurements[, key_cols, drop = FALSE])) {
+    keys <- .pb_long_key_cells(
+        original_measurements[[feature_id_col]],
+        original_measurements[[sample_id_col]]
+    )
+    if (anyDuplicated(keys$cell)) {
         same_keys <- nrow(df_long) == nrow(original_measurements) &&
             all(vapply(
                 key_cols,

@@ -22,7 +22,7 @@
 
     join_method <- match.arg(join_method)
     if (identical(join_method, "merge")) {
-        corrected_df <- merge(
+        corrected_df <- .pb_merge_long(
             corrected_df,
             df_long,
             by = c(feature_id_col, sample_id_col)

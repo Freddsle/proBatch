@@ -22,16 +22,11 @@ long_to_matrix <- function(
     qual_col = NULL,
     qual_value = 2
 ) {
-    .pb_validate_long_keys(
+    keys <- .pb_validate_long_keys(
         df_long,
         feature_id_col = feature_id_col,
         sample_id_col = sample_id_col
     )
-    casting_formula <- as.formula(paste(
-        feature_id_col,
-        sample_id_col,
-        sep = " ~ "
-    ))
     if (!is.null(qual_col)) {
         message("removing imputed (requantified) values")
         df_long <- df_long %>%
@@ -43,14 +38,18 @@ long_to_matrix <- function(
                 )
             )
     }
-    proteome_wide <- df_long %>%
-        tidyr::pivot_wider(
-            id_cols = !!sym(feature_id_col),
-            names_from = !!sym(sample_id_col),
-            values_from = !!sym(measure_col)
-        ) %>%
-        column_to_rownames(feature_id_col) %>%
-        as.matrix()
+    # select() names a missing column in its error
+    values <- select(ungroup(df_long), !!sym(measure_col))[[1L]]
+    proteome_wide <- matrix(
+        NA,
+        length(keys$features),
+        length(keys$samples),
+        dimnames = list(keys$features, keys$samples)
+    )
+    if (length(values)) {
+        # as.vector(): the labels of a factor, not its codes
+        proteome_wide[keys$cell] <- as.vector(values)
+    }
     return(proteome_wide)
 }
 

@@ -638,6 +638,45 @@ plot_sample_corr_heatmap <- function(
     )
 }
 
+# One row for each pair of columns in a correlation matrix, `_1` the earlier
+# one, with the annotation of both. The rows follow the second identifier, then
+# the first; a repeated annotation identifier repeats its pairs.
+.pb_corr_pairs <- function(
+    corr_matrix,
+    annotation,
+    id_col,
+    annotation_cols,
+    drop_na = FALSE
+) {
+    ids <- .pb_validate_identifiers(colnames(corr_matrix), "Correlation matrix")
+    sorted <- order(ids)
+    ids <- ids[sorted]
+    corr_matrix <- corr_matrix[sorted, sorted]
+    kept <- outer(sorted, sorted, "<")
+    if (drop_na) {
+        kept <- kept & !is.na(corr_matrix)
+    }
+    cells <- which(kept, arr.ind = TRUE, useNames = FALSE)
+
+    pairs <- data.frame(ids[cells[, 2]], ids[cells[, 1]], corr_matrix[cells])
+    names(pairs) <- c(paste(id_col, 2:1, sep = "_"), "correlation")
+    for (i in 1:2) {
+        item <- select(annotation, all_of(c(id_col, annotation_cols)))
+        item[[id_col]] <- as.character(item[[id_col]])
+        pairs <- pairs %>%
+            left_join(
+                item,
+                by = stats::setNames(id_col, paste(id_col, i, sep = "_")),
+                relationship = "many-to-many"
+            ) %>%
+            setnames(
+                old = annotation_cols,
+                new = paste(annotation_cols, i, sep = "")
+            )
+    }
+    pairs
+}
+
 get_sample_corr_df <- function(
     cor_proteome,
     sample_annotation,
@@ -645,8 +684,7 @@ get_sample_corr_df <- function(
     biospecimen_id_col = "EarTag",
     batch_col = "MS_batch"
 ) {
-    comb_to_keep <- data.frame(t(combn(colnames(cor_proteome), 2)))
-    names(comb_to_keep) <- paste(sample_id_col, seq_len(2), sep = "_")
+    combn(head(colnames(cor_proteome), 2), 2) # stops for a single sample
 
     spec_cols <- c(biospecimen_id_col, batch_col)
 
@@ -658,39 +696,12 @@ get_sample_corr_df <- function(
         ))
     }
 
-    first_sample_col <- paste(sample_id_col, "1", sep = "_")
-    second_sample_col <- paste(sample_id_col, "2", sep = "_")
-
-    corr_distribution <- cor_proteome %>%
-        as.data.frame() %>%
-        rownames_to_column(var = first_sample_col) %>%
-        pivot_longer(
-            cols = -all_of(first_sample_col),
-            names_to = second_sample_col,
-            values_to = "correlation",
-            values_drop_na = FALSE
-        ) %>%
-        merge(comb_to_keep) %>%
-        merge(
-            sample_annotation %>% select(all_of(c(sample_id_col, spec_cols))),
-            by.x = paste(sample_id_col, "1", sep = "_"),
-            by.y = sample_id_col,
-            all.x = TRUE
-        ) %>%
-        setnames(
-            old = spec_cols,
-            new = paste(spec_cols, 1, sep = "")
-        ) %>%
-        merge(
-            sample_annotation %>% select(all_of(c(sample_id_col, spec_cols))),
-            by.x = paste(sample_id_col, "2", sep = "_"),
-            by.y = sample_id_col,
-            all.x = TRUE
-        ) %>%
-        setnames(
-            old = spec_cols,
-            new = paste(spec_cols, 2, sep = "")
-        ) %>%
+    corr_distribution <- .pb_corr_pairs(
+        cor_proteome,
+        sample_annotation,
+        id_col = sample_id_col,
+        annotation_cols = spec_cols
+    ) %>%
         mutate(
             replicate = (!!sym(paste(biospecimen_id_col, "1", sep = "")) ==
                 !!sym(paste(biospecimen_id_col, "2", sep = "")))
@@ -797,17 +808,21 @@ calculate_sample_corr_distr <- function(
     data_matrix <- resolved$data_matrix
     sample_annotation <- resolved$sample_annotation
 
-    df_long <- matrix_to_long(data_matrix, sample_id_col = sample_id_col)
-    df_long <- check_sample_consistency(
-        sample_annotation,
+    data_matrix <- .pb_check_matrix_samples(
+        data_matrix,
         sample_id_col,
-        df_long,
-        batch_col,
-        order_col = NULL,
-        facet_col = NULL,
-        merge = FALSE
+        check = function(df_long) {
+            check_sample_consistency(
+                sample_annotation,
+                sample_id_col,
+                df_long,
+                batch_col,
+                order_col = NULL,
+                facet_col = NULL,
+                merge = FALSE
+            )
+        }
     )
-    data_matrix <- long_to_matrix(df_long, sample_id_col = sample_id_col)
 
     if (!is.null(repeated_samples)) {
         message("calculating correlation of repeated samples only")
@@ -1007,45 +1022,15 @@ get_peptide_corr_df <- function(
     protein_col = "ProteinName",
     feature_id_col = "peptide_group_label"
 ) {
-    comb_to_keep <- data.frame(t(combn(colnames(peptide_cor), 2)))
-    names(comb_to_keep) <- paste(feature_id_col, seq_len(2), sep = "_")
+    combn(head(colnames(peptide_cor), 2), 2) # stops for a single feature
 
-    first_feature_col <- paste(feature_id_col, "1", sep = "_")
-    second_feature_col <- paste(feature_id_col, "2", sep = "_")
-
-    corr_distribution <- peptide_cor %>%
-        as.data.frame() %>%
-        rownames_to_column(var = first_feature_col) %>%
-        pivot_longer(
-            cols = -all_of(first_feature_col),
-            names_to = second_feature_col,
-            values_to = "correlation",
-            values_drop_na = FALSE
-        ) %>%
-        filter(!is.na(correlation)) %>%
-        merge(comb_to_keep) %>%
-        merge(
-            peptide_annotation %>%
-                select(all_of(c(feature_id_col, protein_col))),
-            by.x = paste(feature_id_col, "1", sep = "_"),
-            by.y = feature_id_col,
-            all.x = TRUE
-        ) %>%
-        setnames(
-            old = protein_col,
-            new = paste(protein_col, 1, sep = "")
-        ) %>%
-        merge(
-            peptide_annotation %>%
-                select(all_of(c(feature_id_col, protein_col))),
-            by.x = paste(feature_id_col, "2", sep = "_"),
-            by.y = feature_id_col,
-            all.x = TRUE
-        ) %>%
-        setnames(
-            old = protein_col,
-            new = paste(protein_col, 2, sep = "")
-        ) %>%
+    corr_distribution <- .pb_corr_pairs(
+        peptide_cor,
+        peptide_annotation,
+        id_col = feature_id_col,
+        annotation_cols = protein_col,
+        drop_na = TRUE
+    ) %>%
         mutate(
             same_protein = (!!sym(paste(protein_col, "1", sep = "")) ==
                 !!sym(paste(protein_col, "2", sep = "")))
