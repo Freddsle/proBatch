@@ -1509,9 +1509,10 @@ plot_NA_frequency.ProBatchFeatures <- function(
     signs <- 2 * binary - 1
     n <- nrow(signs)
     blocks <- lapply(seq(1L, n, by = 500L), function(first) {
+        last <- min(first + 499L, n)
         product <- tcrossprod(
-            signs[first:n, , drop = FALSE],
-            signs[first:min(first + 499L, n), , drop = FALSE]
+            signs[seq.int(first, n), , drop = FALSE],
+            signs[seq.int(first, last), , drop = FALSE]
         )
         sqrt((ncol(signs) - product[lower.tri(product)]) / 2)
     })

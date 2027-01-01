@@ -214,6 +214,16 @@ test_that(".pb_group_missing_matrix preserves one-feature matrix dimensions", {
     expect_s3_class(result, "pheatmap")
 })
 
+test_that("binary distances match dist when the last block has one row", {
+    rows <- seq_len(501L)
+    binary <- outer(rows, 2:51, function(i, j) i %% j == 0L)
+    rownames(binary) <- paste0("f", rows)
+
+    distances <- .pb_binary_dist(binary)
+    expect_identical(as.numeric(distances), as.numeric(stats::dist(binary)))
+    expect_identical(attr(distances, "Labels"), rownames(binary))
+})
+
 test_that("missing-value heatmaps cluster features and support a single group", {
     observed <- outer(1:510, 0:53, function(i, j) i %/% 2^(j %% 9) %% 2)
     dimnames(observed) <- list(paste0("f", 1:510), paste0("S", 0:53))
