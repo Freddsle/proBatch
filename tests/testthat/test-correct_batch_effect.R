@@ -31,6 +31,17 @@ test_that("center_feature_batch_medians", {
         "Batch column 'digestion_bach' was not found",
         fixed = TRUE
     )
+    expect_error(
+        center_feature_batch(
+            proteome,
+            example_sample_annotation,
+            feature_id_col = "peptide_grup_label",
+            no_fit_imputed = FALSE,
+            format = "long"
+        ),
+        "Feature ID column 'peptide_grup_label' was not found",
+        fixed = TRUE
+    )
     proteome$MS_batch <- median_proteome$MS_batch
     expect_warning(
         without_annotation <- center_feature_batch(
@@ -214,6 +225,16 @@ test_that("adjust_batch_trend", {
             no_fit_imputed = FALSE
         ),
         "Batch column 'MS_bach' was not found",
+        fixed = TRUE
+    )
+    expect_error(
+        adjust_batch_trend_df(
+            short_df,
+            example_sample_annotation,
+            feature_id_col = "peptide_grup_label",
+            no_fit_imputed = FALSE
+        ),
+        "Feature ID column 'peptide_grup_label' was not found",
         fixed = TRUE
     )
 })

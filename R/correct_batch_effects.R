@@ -335,7 +335,7 @@ center_feature_batch <- function(
         facet_col = NULL,
         merge = TRUE
     )
-    .check_batch_col(annotation, batch_col)
+    .check_long_cols(annotation, batch_col, "Batch")
     if (no_fit_imputed && is.null(qual_col)) {
         warning(
             "`qual_col` is NULL, setting `no_fit_imputed = FALSE`; imputed flags will be ignored."
@@ -395,7 +395,8 @@ center_feature_batch <- function(
         facet_col = NULL,
         merge = TRUE
     )
-    .check_batch_col(df_long, batch_col)
+    .check_long_cols(df_long, batch_col, "Batch")
+    .check_long_cols(df_long, feature_id_col, "Feature ID")
 
     if (no_fit_imputed && is.null(qual_col)) {
         warning(
@@ -621,7 +622,8 @@ adjust_batch_trend_df <- function(
         facet_col = NULL,
         merge = TRUE
     )
-    .check_batch_col(df_long, batch_col)
+    .check_long_cols(df_long, batch_col, "Batch")
+    .check_long_cols(df_long, feature_id_col, "Feature ID")
 
     if (no_fit_imputed) {
         if (is.null(qual_col)) {
@@ -1317,11 +1319,12 @@ correct_batch_effects <- function(
 .make_pre_col <-
     function(prefix, measure_col) paste(prefix, measure_col, sep = "_")
 
-.check_batch_col <- function(df_long, batch_col) {
-    missing_cols <- setdiff(batch_col, names(df_long))
+.check_long_cols <- function(df_long, cols, label) {
+    missing_cols <- setdiff(cols, names(df_long))
     if (length(missing_cols)) {
         stop(
-            "Batch column ",
+            label,
+            " column ",
             paste(sprintf("'%s'", missing_cols), collapse = ", "),
             " was not found in the data or in `sample_annotation`.",
             call. = FALSE
