@@ -137,6 +137,29 @@ with(all_metadata, table(Lab, Condition))
 Every lab measured both conditions in nearly equal numbers of runs, meaning that the
 lab and condition are not confounded.
 
+For larger designs, `validate_batch_design()` screens the sample annotation for
+problems such as batches with a single run or a condition confounded with the
+batch. `summarize_design()` shows whether the effects of batch and condition can be
+estimated together:
+
+```{r check_design}
+validate_batch_design(
+    all_metadata,
+    batch_col = "Lab",
+    condition_col = "Condition",
+    sample_id_col = "Run"
+)[c("errors", "warnings")]
+
+summarize_design(
+    all_metadata,
+    batch_col = "Lab",
+    condition_col = "Condition"
+)$deficiency
+```
+
+There are no errors, and the warnings only suggest storing both columns as
+factors. A deficiency of 0 means that all effects can be estimated.
+
 # Constructing a `ProBatchFeatures` object
 
 The dataset contains two hierarchical levels. While additional levels can be
@@ -163,7 +186,8 @@ Assay names follow the convention `<level>::<pipeline>`, for example
 `protein::medianNorm_on_log2_on_raw`.
 
 To build the object from data in the long format, as in the main proBatch
-vignette, use `ProBatchFeatures_from_long()`.
+vignette, use `ProBatchFeatures_from_long()`. To convert an existing `QFeatures`
+object, use `as_ProBatchFeatures()`.
 
 Next, we add the protein-level data as a second assay in the same
 `ProBatchFeatures` object.
@@ -412,6 +436,12 @@ that is, cheap to recompute, so its result is recorded and recomputed on
 request instead of stored. Set `store_fast_steps = TRUE` or supply an explicit
 `final_name` to store it as an assay.
 
+To try a step first, use `pb_eval()`. It returns the resulting matrix and leaves
+the object and its log unchanged:
+
+```{r eval_step}
+pb_eval(pbf, from = "protein::log2_on_raw", steps = "medianNorm")[1:3, 1:3]
+```
 
 The intensity distributions of each sample after log-transformation can be
 visualized as boxplots to identify potential batch-specific shifts:
@@ -648,8 +678,8 @@ without imputed values.
 
 The new assays (`protein::limmaRBE_on_…` and `protein::combat_on_…`) are
 now stored alongside the previous processing steps. We can explore these assays
-using PCA to verify that the batch effect has been successfully removed and
-compare them to the data before batch effect correction.
+using PCA to see whether the runs still group by lab, and compare them to the
+data before batch effect correction.
 
 ### Principal component analysis
 
