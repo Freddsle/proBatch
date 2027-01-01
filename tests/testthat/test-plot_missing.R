@@ -214,7 +214,21 @@ test_that(".pb_group_missing_matrix preserves one-feature matrix dimensions", {
     expect_s3_class(result, "pheatmap")
 })
 
-test_that("plot_grouped_NA_heatmap supports a single group with default clustering", {
+test_that("missing-value heatmaps cluster features and support a single group", {
+    observed <- outer(1:510, 0:53, function(i, j) i %/% 2^(j %% 9) %% 2)
+    dimnames(observed) <- list(paste0("f", 1:510), paste0("S", 0:53))
+    values <- replace(observed, observed == 0, NA)
+    expect_row_tree <- function(expected, ...) {
+        tree <- plot_NA_heatmap(values, draw = FALSE, ...)$tree_row
+        parts <- setdiff(names(expected), "call")
+        expect_identical(tree[parts], expected[parts])
+    }
+    expect_row_tree(hclust(dist(observed)))
+    expect_row_tree(
+        hclust(dist(observed, "manhattan")),
+        clustering_distance_r = "manhattan"
+    )
+
     one_group_annotation <- toy_sa
     one_group_annotation$Condition <- "only"
 

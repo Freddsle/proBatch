@@ -1478,6 +1478,20 @@ plot_NA_frequency.ProBatchFeatures <- function(
 .pb_build_pheatmap <- function(args) {
     caller_device <- grDevices::dev.cur()
     on.exit(.pb_reactivate_device(caller_device), add = TRUE)
+    # With many samples, pheatmap() spends most of its time on dist(). Replace it
+    # unless an argument, whose name may be shortened, sets the distance or
+    # changes the rows before clustering. As an expression, the distances stay
+    # out of the calls that errors show.
+    if (
+        ncol(args$mat) >= 50L &&
+            all(is.na(charmatch(
+                names(args),
+                c("clustering_distance_rows", "kmeans_k", "scale")
+            ))) &&
+            all(args$mat %in% c(0, 1))
+    ) {
+        args$clustering_distance_rows <- quote(.pb_binary_dist(args$mat))
+    }
     do.call(pheatmap, c(args, list(silent = TRUE)))
 }
 
@@ -1486,6 +1500,28 @@ plot_NA_frequency.ProBatchFeatures <- function(
         grDevices::dev.set(device)
     }
     invisible(NULL)
+}
+
+# dist() for the rows of a matrix of 0 and 1. With the values coded as 1 and -1,
+# a matrix product gives the equal minus the different columns of two rows.
+# Blocks of rows keep the products small.
+.pb_binary_dist <- function(binary) {
+    signs <- 2 * binary - 1
+    n <- nrow(signs)
+    blocks <- lapply(seq(1L, n, by = 500L), function(first) {
+        product <- tcrossprod(
+            signs[first:n, , drop = FALSE],
+            signs[first:min(first + 499L, n), , drop = FALSE]
+        )
+        sqrt((ncol(signs) - product[lower.tri(product)]) / 2)
+    })
+    structure(
+        unlist(blocks),
+        Size = n,
+        Labels = rownames(binary),
+        method = "euclidean",
+        class = "dist"
+    )
 }
 
 # pheatmap() estimates the width of the annotation legend and reserves too
