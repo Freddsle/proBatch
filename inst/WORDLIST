@@ -54,6 +54,7 @@ beforeUnLog
 behaviour
 benchmarking
 bijective
+binarization
 binarize
 biospecimen
 centerFeatureMeans
@@ -74,6 +75,7 @@ doi
 estimability
 estimands
 et
+fallbacks
 fontsize
 ggplot
 ggupset
