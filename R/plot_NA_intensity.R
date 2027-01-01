@@ -30,8 +30,8 @@
 #'   suppress the trend line.
 #' @param point_alpha,point_size Transparency and size of individual points.
 #' @param pbf_name Character scalar or vector with assay names to plot.
-#'   When `NULL`, the most recent assay returned by [pb_current_assay()] is
-#'   used. Only used by the `ProBatchFeatures` method.
+#'   When `NULL`, all stored assays are plotted. Only used by the
+#'   `ProBatchFeatures` method.
 #' @param nrow,ncol Integers controlling the layout when multiple assays are
 #'   plotted.
 #' @param facet_scales Scaling behaviour passed to [ggplot2::facet_wrap()]
@@ -133,7 +133,7 @@ plot_NA_intensity.ProBatchFeatures <- function(
     ...
 ) {
     object <- x
-    assays <- .pb_missing_requested_assays(object, pbf_name)
+    assays <- .pb_assays_to_plot(object, pbf_name)
     sample_annotation <- .pb_prepare_missing_heatmap_sample_annotation(
         object = object,
         assays = assays,

@@ -12,8 +12,8 @@
 #'   `ProBatchFeatures` object. The default method accepts any matrix-like
 #'   input (including `SummarizedExperiment`).
 #' @param pbf_name Character scalar or vector with assay names to plot. When
-#'   `NULL`, the most recent assay returned by [pb_current_assay()] is used.
-#'   Only used by the `ProBatchFeatures` method.
+#'   `NULL`, all stored assays are plotted. Only used by the
+#'   `ProBatchFeatures` method.
 #' @param sample_annotation Optional data frame with sample-level metadata. Row
 #'   names (or the column specified via `sample_id_col`) must match the column
 #'   names of the intensity matrix. When `x` is a `ProBatchFeatures` object the
@@ -174,7 +174,7 @@ plot_NA_heatmap.ProBatchFeatures <- function(
     color_scheme = "brewer"
 ) {
     object <- x
-    assays <- .pb_missing_requested_assays(object, pbf_name)
+    assays <- .pb_assays_to_plot(object, pbf_name)
     sample_annotation <- .pb_prepare_missing_heatmap_sample_annotation(
         object = object,
         assays = assays,
@@ -372,7 +372,7 @@ plot_grouped_NA_heatmap.ProBatchFeatures <- function(
     color_scheme = "brewer"
 ) {
     object <- x
-    assays <- .pb_missing_requested_assays(object, pbf_name)
+    assays <- .pb_assays_to_plot(object, pbf_name)
     sample_annotation <- .pb_prepare_missing_heatmap_sample_annotation(
         object = object,
         assays = assays,
@@ -550,7 +550,7 @@ plot_NA_density.ProBatchFeatures <- function(
     ...
 ) {
     object <- x
-    assays <- .pb_missing_requested_assays(object, pbf_name)
+    assays <- .pb_assays_to_plot(object, pbf_name)
     sample_annotation <- NULL
     if (!.pb_missing_grouping_disabled(color_by)) {
         sample_annotation <- .pb_prepare_missing_heatmap_sample_annotation(
@@ -691,7 +691,7 @@ plot_NA_frequency.ProBatchFeatures <- function(
     ...
 ) {
     object <- x
-    assays <- .pb_missing_requested_assays(object, pbf_name)
+    assays <- .pb_assays_to_plot(object, pbf_name)
 
     collected <- .pb_collect_missing_assay_data(
         object,
@@ -739,15 +739,6 @@ plot_NA_frequency.ProBatchFeatures <- function(
         ncol = ncol,
         facet_scales = facet_scales,
         percent_label = "Percent"
-    )
-}
-
-.pb_missing_requested_assays <- function(object, pbf_name = NULL) {
-    .pb_resolve_assays_for_input(
-        object = object,
-        pbf_name = pbf_name,
-        default = "current",
-        deduplicate = FALSE
     )
 }
 

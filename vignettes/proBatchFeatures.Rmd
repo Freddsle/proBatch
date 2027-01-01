@@ -252,8 +252,8 @@ color_scheme <- sample_annotation_to_colors(
 ```
 
 `plot_NA_heatmap()` displays the features that contain at least one missing
-value as a heatmap (by default for the last created assay); to display multiple
-assays in one plot, specify them using the `pbf_name` parameter:
+value as a heatmap. By default, it plots all assays stored in the object. To
+plot only some of them, name them in the `pbf_name` parameter:
 
 ```{r plot_na_heatmap, fig.show='hold', fig.width=6, fig.height=3.4, fig.wide=TRUE}
 plot_NA_heatmap(

@@ -290,6 +290,8 @@ test_that("plot_NA_intensity facets multiple ProBatchFeatures assays", {
         as.character(text_layers[[1]]$data$pbf_name),
         c(toy_assay_nai, toy_assay_nai_alt)
     )
+
+    expect_identical(plot_NA_intensity(pbf_multi_nai)$data, p$data)
 })
 
 test_that("plot_NA_intensity facets grouped ProBatchFeatures assays", {

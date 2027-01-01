@@ -404,6 +404,9 @@ test_that("plot_NA_heatmap.ProBatchFeatures arranges multiple assays", {
         logical(1),
         what = "pheatmap"
     )))
+
+    all_assays <- plot_NA_heatmap(pbf_multi, draw = FALSE)
+    expect_named(all_assays$heatmaps, names(pbf_multi))
 })
 
 test_that("plot_NA_heatmap.ProBatchFeatures accepts explicit main without collision", {
@@ -446,6 +449,13 @@ test_that("plot_grouped_NA_heatmap.ProBatchFeatures supports grouped observed fr
         logical(1),
         what = "pheatmap"
     )))
+
+    all_assays <- plot_grouped_NA_heatmap(
+        pbf_multi,
+        color_by = "Condition",
+        draw = FALSE
+    )
+    expect_named(all_assays$heatmaps, names(pbf_multi))
 })
 
 test_that("multiple requested heatmaps remain arranged with one surviving assay", {
@@ -831,6 +841,9 @@ test_that("plot_NA_density.ProBatchFeatures supports grouped densities", {
     )
     expect_equal(density_plot$labels$colour, "Condition")
     expect_equal(density_plot$labels$linetype, "Value Type")
+
+    all_assays <- plot_NA_density(pbf_multi, color_by = "Condition")
+    expect_identical(all_assays$data, density_plot$data)
 })
 
 test_that("plot_NA_density.default applies grouped color schemes", {
@@ -935,4 +948,6 @@ test_that("plot_NA_frequency.ProBatchFeatures facets assays", {
         stringsAsFactors = FALSE
     )
     expect_equal(freq_data, expected, ignore_attr = TRUE)
+
+    expect_identical(plot_NA_frequency(pbf_multi)$data, frequency_plot$data)
 })
