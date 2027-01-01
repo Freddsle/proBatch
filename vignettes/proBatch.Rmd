@@ -943,12 +943,12 @@ parameters to `adjust_batch_trend_df()`.
 Once the data are normalized and corrected for continuous drift, only
 discrete batch effects are left to be corrected.
 
-`proBatch` provides three batch effect correction approaches: median or mean
-centering of each feature within each batch, ComBat, and limma's
+`proBatch` provides four methods for discrete batch effects: median centering
+and mean centering of each feature within each batch, ComBat, and limma's
 `removeBatchEffect()` method (`limmaRBE` in `ProBatchFeatures`
 workflows).
 
-#### Median centering within batches
+#### Median and mean centering within batches
 
 Median centering of each feature within each batch is the simplest
 approach for batch effect correction. However, if the variance is
@@ -970,7 +970,18 @@ plot_single_feature(
 )
 ```
 
-Set `stat = "means"` to center by means instead.
+Set `stat = "means"` to center by means instead. The mean uses all values
+equally, while the median is less sensitive to outlying measurements.
+
+```{r mean_batch}
+peptide_mean_df <- center_feature_batch(
+    x = loess_fit_df,
+    sample_annotation = example_sample_annotation,
+    format = "long",
+    stat = "means",
+    no_fit_imputed = FALSE
+)
+```
 
 #### ComBat
 
@@ -1017,10 +1028,10 @@ After ComBat correction, the intensity distributions are similar across batches.
 
 #### limma `removeBatchEffect()`
 
-limma corrects discrete batch differences and can retain missing intensities
-with `fill_the_missing = "keep"`. Batch and selected covariate annotations
-must be complete. Use `correct_with_removeBatchEffect()` for data frames
-or matrices:
+limma fits a linear model to each feature and subtracts the estimated batch
+effects. It can retain missing intensities with `fill_the_missing = "keep"`.
+Batch and selected covariate annotations must be complete. Use
+`correct_with_removeBatchEffect()` for data frames or matrices:
 
 ```{r limma_rbe}
 limma_rbe_df <- correct_with_removeBatchEffect(

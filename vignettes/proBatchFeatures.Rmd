@@ -569,6 +569,9 @@ batch effects. Any of them can be run with `pb_transform()`:
 pb_list_steps("centering|correction")
 ```
 
+The main proBatch vignette shows an example of each method. The step
+`loessLimmaRBE` also needs the run order, which this dataset does not contain.
+
 We use two of the batch effect correction methods available in proBatch:
 `combat` (`ComBat` [@Johnson2006] from **sva**), and
 `limmaRBE` (`removeBatchEffect()` from **limma**
