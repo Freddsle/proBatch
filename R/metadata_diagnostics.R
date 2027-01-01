@@ -1,7 +1,7 @@
-#' Identify duplicated columns in metadata or assays
+#' Identify duplicated annotation columns
 #'
-#' Compare columns after stripping attributes and normalising integer storage
-#' to double, then report pairs with matching values and `NA` placements. The
+#' Compare columns after stripping attributes and treating 1 and 1.0 as
+#' equal, then report pairs with matching values and `NA` placements. The
 #' method works on plain data frames as well as on [`ProBatchFeatures`] objects
 #' by extracting the relevant annotation tables.
 #'
@@ -112,7 +112,7 @@ find_duplicated_columns.ProBatchFeatures <- function(
     find_duplicated_columns.default(target_df, ...)
 }
 
-#' Summarise metadata column cardinality and missingness
+#' Summarise the number of distinct and missing values per metadata column
 #'
 #' Produce a per-column overview reporting how many distinct non-missing values
 #' appear in each column together with the number and percentage of `NA`
@@ -121,8 +121,7 @@ find_duplicated_columns.ProBatchFeatures <- function(
 #'
 #' @param x A data frame or `ProBatchFeatures` object to inspect.
 #' @param sort Logical flag indicating whether to order the resulting table by
-#'   descending `pct_NA` and then ascending `n_unique`. Defaults to `TRUE` to
-#'   mirror console usage in batch diagnostics.
+#'   descending `pct_NA` and then ascending `n_unique`. Defaults to `TRUE`.
 #' @param ... Additional arguments passed to specific methods.
 #'
 #' @return A data frame with columns `colname`, `n_unique`, `n_NA`, and

@@ -16,7 +16,7 @@ compute_cv <- function(data, measure_col, group_vars, cv_name) {
         ungroup()
 }
 
-#' Calculate CV distribution for each feature
+#' Calculate the CV of each feature across replicates
 #'
 #' @inheritParams proBatch
 #' @inheritParams transform_raw_data
@@ -30,14 +30,14 @@ compute_cv <- function(data, measure_col, group_vars, cv_name) {
 #' @param pbf_name Assay name used when `df_long` is a `ProBatchFeatures`
 #'   object. If `NULL`, [pb_current_assay()] is used.
 #' @param biospecimen_id_col column in \code{sample_annotation}
-#' that defines a unique bio ID, which is usually a combination
-#' of conditions or groups.
+#' with the ID of the biological sample; its technical replicates
+#' share this ID.
 #'  Tip: if such ID is absent, but can be defined from several columns, create
 #'  new \code{biospecimen_id} column
-#' @param unlog (logical) whether to reverse log
-#'   transformation of the original data
+#' @param unlog (logical) whether to back-transform log intensities to the
+#'   original scale
 #'
-#' @return data frame with replicate-level CV values:
+#' @return data frame with one CV per feature and biological sample:
 #'   \itemize{
 #'   \item \code{CV_total}: per \code{feature_id_col} and
 #'   \code{biospecimen_id_col} (and per \code{Step}, if present),
@@ -116,7 +116,7 @@ calculate_feature_CV <- function(
 
     # Optional unlog
     if (unlog) {
-        message("reversing log-transformation for CV calculation!")
+        message("back-transforming log intensities for CV calculation!")
         df_long <- unlog_df(
             df_long,
             log_base = log_base,
@@ -209,8 +209,8 @@ calculate_feature_CV <- function(
 #'
 #' @inheritParams proBatch
 #'
-#' @param CV_df data frame with Total CV for each feature &
-#'   (optionally) per-batch CV
+#' @param CV_df data frame with \code{CV_total} for each feature &
+#'   (optionally) \code{CV_perBatch}
 #' @param log_y_scale (logical) whether to display the CV on log-scale
 #' @param batch_col optional batch column in \code{CV_df}; used when plotting
 #'   \code{CV_perBatch}.
@@ -303,12 +303,12 @@ plot_CV_distr.df <- function(
 #' steps, e.g. raw, normalized, batch corrected data, as seen in column
 #' \code{Step}, then multi-step CV comparison can be carried out.
 #' @param biospecimen_id_col column in \code{sample_annotation}
-#' that defines a unique bio ID, which is usually a combination
-#' of conditions or groups.
+#' with the ID of the biological sample; its technical replicates
+#' share this ID.
 #'  Tip: if such ID is absent, but can be defined from several columns, create
 #'  new \code{biospecimen_id} column
-#' @param unlog (logical) whether to reverse log
-#'   transformation of the original data
+#' @param unlog (logical) whether to back-transform log intensities to the
+#'   original scale
 #' @details
 #' If `batch_col` is supplied and per-batch CV is available, `plot_CV_distr()`
 #' plots `CV_perBatch` across batches. Otherwise it plots `CV_total`.

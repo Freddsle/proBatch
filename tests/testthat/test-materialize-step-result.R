@@ -345,7 +345,7 @@ test_that("materialization rejects malformed results and incompatible axes", {
     expect_error(materialize_data(missing_feature_names), "must be named")
     blank_feature_id <- fixture$input
     rownames(blank_feature_id)[[1L]] <- " \t\n"
-    expect_error(materialize_data(blank_feature_id), "blank")
+    expect_error(materialize_data(blank_feature_id), "whitespace-only")
 
     missing_sample <- fixture$input[, -1L, drop = FALSE]
     expect_error(
@@ -629,7 +629,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "conflicting data"
+        "different data"
     )
     changed_artifacts <- result
     changed_artifacts$artifacts$model$rank <- 3L
@@ -642,7 +642,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "conflicting structured artifacts"
+        "different additional results"
     )
     expect_error(
         pb_materialize_step_result(
@@ -653,7 +653,7 @@ test_that("stored retries compare every materialization identity component", {
             params = list(multiplier = 2L, option = "relaxed"),
             final_name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     with_alternate_parent <- QFeatures::addAssay(
@@ -670,7 +670,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
     expect_error(
         pb_materialize_step_result(
@@ -681,7 +681,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     occupied <- QFeatures::addAssay(
@@ -698,7 +698,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = "feature::occupied_target"
         ),
-        "already exists or is reserved"
+        "already exists \\(stored or unstored\\)"
     )
     virtual_reserved <- suppressMessages(pb_transform(
         fixture$object,
@@ -714,7 +714,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = "feature::log2_on_raw"
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     pb_unregister_steps("testthat")
@@ -732,7 +732,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     pb_unregister_steps("testthat")
@@ -751,7 +751,7 @@ test_that("stored retries compare every materialization identity component", {
             params = params,
             final_name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
     expect_identical(fixture$state$calls, 1L)
     expect_identical(pb_step_artifacts(stored, target), result$artifacts)
@@ -787,7 +787,7 @@ test_that("matching virtual targets materialize without replay", {
 
     expect_error(
         pb_step_artifacts(virtual, target),
-        "virtual and has not been materialized"
+        "only stored assays have additional results"
     )
     expect_identical(fixture$state$calls, 1L)
 
@@ -880,7 +880,7 @@ test_that("structured transform retries are artifact-aware only when needed", {
             params_list = list(params),
             final_name = target
         ),
-        "conflicting structured artifacts"
+        "different additional results"
     )
     fixture$state$artifacts$model$rank <- 2L
 
@@ -898,7 +898,7 @@ test_that("structured transform retries are artifact-aware only when needed", {
             params_list = list(params),
             final_name = target
         ),
-        "conflicting structured artifacts"
+        "different additional results"
     )
 
     malformed <- stored
@@ -915,7 +915,7 @@ test_that("structured transform retries are artifact-aware only when needed", {
             params_list = list(params),
             final_name = target
         ),
-        "malformed structured artifact metadata"
+        "additional results that are not a list"
     )
 
     fixture$state$structured <- FALSE
@@ -975,7 +975,7 @@ test_that("artifact access is stored-only and opaque", {
     malformed[[target]] <- assay
     expect_error(
         pb_step_artifacts(malformed, target),
-        "malformed structured artifact metadata"
+        "additional results that are not a list"
     )
 })
 

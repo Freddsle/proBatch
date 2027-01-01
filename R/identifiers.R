@@ -1,7 +1,7 @@
 #' Match required identifiers exactly once
 #'
-#' Return positions for aligning annotation rows or role values without
-#' converting them.
+#' Return positions for bringing annotation rows, or a column such as batch,
+#' into the required order without converting them.
 #'
 #' @param required Character vector or factor of identifiers in the desired
 #'   order. Factors are matched by their labels.
@@ -17,7 +17,7 @@
 #'
 #' Whitespace, including whitespace-only identifiers, is literal. No trimming,
 #' sorting, renaming, or positional fallback occurs; vector names are ignored.
-#' Callers retain annotation conversion, fallback, and stricter admission rules.
+#' Convert annotation and apply fallbacks or stricter checks yourself if needed.
 #'
 #' @return Unnamed [base::match()] positions in `supplied`, in `required` order.
 #'   Invalid inputs or disallowed extras cause errors. No warnings are emitted.
@@ -92,7 +92,11 @@ pb_match_identifiers <- function(
 
     identifiers <- as.character(identifiers)
     if (anyNA(identifiers) || any(!nzchar(identifiers))) {
-        stop(context, " contains NA or empty identifiers.", call. = FALSE)
+        stop(
+            context,
+            " must not contain NA or empty identifiers.",
+            call. = FALSE
+        )
     }
 
     if (require_unique) {
@@ -100,7 +104,7 @@ pb_match_identifiers <- function(
         if (length(duplicates)) {
             stop(
                 context,
-                " contains duplicate identifiers: ",
+                " must not contain duplicate identifiers: ",
                 paste(utils::head(duplicates, 10L), collapse = ", "),
                 ".",
                 call. = FALSE

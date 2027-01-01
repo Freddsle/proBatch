@@ -13,8 +13,8 @@
 #' @param tz for time zone, 'GMT' by default
 #' @param locale for locale, 'en_US.UTF-8' by default
 #'
-#' @return sample annotation file with a new column \code{new_time_column} with
-#'   POSIX-formatted date
+#' @return sample annotation data frame with a new column
+#'   \code{new_time_column} with POSIX-formatted date
 #'
 #' @family date
 #' @examples
@@ -75,7 +75,7 @@ dates_to_posix <- function(
 #' Convert date/time to POSIXct and rank samples by it
 #'
 #' Converts date/time columns for sample_annotation to POSIXct format and
-#' calculates sample run rank in order column
+#' stores the run order in \code{new_order_col}
 #'
 #' @inheritParams dates_to_posix
 #'
@@ -83,8 +83,9 @@ dates_to_posix <- function(
 #'  order based on time columns
 #' @param instrument_col name of the column denoting the instrument used for
 #'  measurements
-#' @return sample annotation file with a new column \code{new_time_column} with
-#'   POSIX-formatted date & \code{new_order_col} used in some diagnostic plots
+#' @return sample annotation data frame with a new column
+#'   \code{new_time_column} with POSIX-formatted date &
+#'   \code{new_order_col} used in some diagnostic plots
 #'   (e.g. \code{\link{plot_iRT}}, \code{\link{plot_sample_mean}})
 #' @examples
 #' data("example_sample_annotation", package = "proBatch")

@@ -1,12 +1,12 @@
-#' Return transformed data with structured method artifacts
+#' Return transformed data with additional results
 #'
-#' Provider-neutral transformation methods can use this result type to return
-#' transformed data together with artifacts such as model fits, latent factors,
-#' or diagnostics. Matrix-oriented Core APIs validate the \code{data} component
-#' independently of the artifacts.
+#' Functions used as processing steps can return this result type to pass on
+#' transformed data together with additional results such as model fits, latent
+#' factors, or diagnostics. proBatch checks the \code{data} component
+#' independently of the additional results.
 #'
 #' @param data Transformed data produced by a method.
-#' @param artifacts A list of structured artifacts associated with \code{data}.
+#' @param artifacts A list of additional results that belong to \code{data}.
 #'
 #' @return An object of class \code{pb_step_result} with \code{data} and
 #'   \code{artifacts} components.
@@ -29,16 +29,16 @@ pb_step_result <- function(data, artifacts = list()) {
     )
 }
 
-#' Validate an existing structured step result
+#' Validate the structure of a step result
 #'
 #' Requires a list inheriting from `pb_step_result` (including subclasses),
 #' named exactly `c("data", "artifacts")` in that order, with list-valued
-#' `artifacts`. Data type, finite values, artifact portability and artifact
-#' schemas are outside this container-only validation.
+#' `artifacts`. The type and values of `data` and the content of `artifacts`
+#' are not checked.
 #'
-#' @param value An existing structured step result.
-#' @return `value` invisibly, unchanged, including all attributes. Invalid
-#'   containers cause an error.
+#' @param value An existing [pb_step_result()].
+#' @return `value` invisibly, unchanged, including all attributes. An invalid
+#'   structure causes an error.
 #' @export
 #' @md
 #' @examples
@@ -119,7 +119,7 @@ pb_validate_step_result <- function(value) {
     if (!is.list(artifacts)) {
         stop(
             context,
-            " has malformed structured artifact metadata; expected a list.",
+            " has additional results that are not a list.",
             call. = FALSE
         )
     }
@@ -129,33 +129,33 @@ pb_validate_step_result <- function(value) {
 .pb_assert_step_artifacts_match <- function(assay, expected, target) {
     stored <- .pb_read_step_artifact_metadata(
         assay,
-        paste0("Result target '", target, "'")
+        paste0("Assay '", target, "'")
     )
     if (!stored$present || !identical(stored$artifacts, expected)) {
         stop(
-            "Result target '",
+            "Assay '",
             target,
-            "' already exists with conflicting structured artifacts.",
+            "' already exists with different additional results.",
             call. = FALSE
         )
     }
     invisible(TRUE)
 }
 
-#' Retrieve structured artifacts from a stored assay
+#' Get the additional results stored with an assay
 #'
-#' Returns the opaque, provider-neutral artifact list persisted when a
-#' structured step result was materialized. The selected assay must be stored;
-#' this accessor never replays a virtual transformation or provider. Assays
-#' without structured artifacts return an empty list. Unknown assays, virtual
-#' targets, and stored assays with malformed non-list artifact metadata cause
-#' an error.
+#' Returns the additional results, such as a fitted model, that were stored with
+#' an assay because its step returned a [pb_step_result()]. They are returned
+#' unchanged. The selected assay must be stored; this function never recomputes
+#' an unstored assay. Assays without additional results return an empty list.
+#' Unknown and unstored assays, and stored results that are not a list, cause an
+#' error.
 #'
 #' @param object A `ProBatchFeatures` object.
-#' @param assay Stored assay identifier. `NULL` selects the current assay.
+#' @param assay Name of a stored assay. `NULL` selects the current assay.
 #'
-#' @return The persisted artifact list, unchanged, or `list()` when the stored
-#'   assay has no structured artifacts.
+#' @return The stored list, unchanged, or `list()` when the stored assay has no
+#'   additional results.
 #' @export
 #' @md
 #' @examples
@@ -198,7 +198,7 @@ pb_step_artifacts <- function(object, assay = NULL) {
             stop(
                 "Assay '",
                 assay,
-                "' is virtual and has not been materialized.",
+                "' is not stored; only stored assays have additional results.",
                 call. = FALSE
             )
         }

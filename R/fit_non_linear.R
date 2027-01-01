@@ -1,8 +1,8 @@
-#' Fit a non-linear trend (currently optimized for LOESS)
+#' Fit a non-linear trend (currently only LOESS)
 #'
 #' @inheritParams proBatch
-#' @param df_feature_batch data frame containing response variable e.g.
-#' samples in order and explanatory variable e.g. measurement for a specific
+#' @param df_feature_batch data frame containing the response variable,
+#' e.g. intensity, and the explanatory variable, e.g. run order, for a specific
 #' feature (peptide) in a specific batch
 #' @param feature_id the name of the feature, required for warnings
 #' @param batch_id  the name of the batch, required for warnings
@@ -13,8 +13,9 @@
 #' @param no_fit_imputed logical; when \code{TRUE}, exclude values identified
 #'   by \code{qual_col == qual_value} from fitting. A matching quality column
 #'   is then required.
-#' @param min_measurements minimum length of a consecutive non-missing run
-#'   required to fit a curve. Shorter runs return an all-\code{NA} fit.
+#' @param min_measurements minimum number of consecutive samples without
+#'   missing values required to fit a curve. Shorter stretches return an
+#'   all-\code{NA} fit.
 #'
 #' @param ... additional parameters to be passed to the fitting function
 #'
@@ -35,14 +36,15 @@
 #' df_for_test <- merge(df_selected, batch_selected_df, by = "FullRunName")
 #' fit_values <- fit_nonlinear(df_for_test)
 #'
-#' # for the case where are two many missing values, no curve is fit
-#' selected_batch <- example_sample_annotation$MS_batch == "Batch_2"
+#' # no curve is fit if too many values are imputed (requantified)
+#' test_peptide <- "10822_RPVGEEYASK_2"
+#' selected_peptide <- example_proteome$peptide_group_label == test_peptide
+#' df_selected <- example_proteome[selected_peptide, ]
+#' selected_batch <- example_sample_annotation$MS_batch == "Batch_3"
 #' batch_selected_df <- example_sample_annotation[selected_batch, ]
 #' df_for_test <- merge(df_selected, batch_selected_df, by = "FullRunName")
-#' fit_values <- fit_nonlinear(df_for_test)
-#' missing_values <- df_for_test[["m_score"]] == 2
-#' all(fit_values[!is.na(fit_values)] ==
-#'     df_for_test[["Intensity"]][!missing_values])
+#' fit_values <- fit_nonlinear(df_for_test, qual_value = TRUE)
+#' all(is.na(fit_values))
 #'
 #' @export
 #'

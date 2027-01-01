@@ -2,13 +2,14 @@
 #'
 #' Requires a finite, nonempty numeric matrix with unique, non-missing,
 #' nonempty row and column identifiers. Whitespace is literal, as in
-#' [pb_match_identifiers()]; callers may impose stricter blank checks.
+#' [pb_match_identifiers()]; check for whitespace-only names yourself if needed.
 #'
 #' @param design Numeric matrix whose rows identify observations.
 #' @param required Character vector or factor of required row IDs, in order.
 #' @return The matrix with rows aligned to `required`, retaining numeric storage
 #'   and column names/order. Missing or extra rows cause an error. No conversion,
-#'   column renaming, rank check, scientific encoding, or `NULL` handling occurs.
+#'   column renaming, rank check, coding of factors as numbers, or `NULL`
+#'   handling occurs.
 #' @export
 #' @md
 #' @examples
@@ -23,22 +24,26 @@ pb_validate_design <- function(design, required) {
     design[rows, , drop = FALSE]
 }
 
-#' Validate matrix output against reference axes
+#' Validate the row and column names of an output matrix against its input
 #'
-#' Applies [pb_validate_matrix()] to `result`, then checks axis membership,
-#' order and exceptional values. Never reorders or repairs output. Only the
-#' reference axes are inspected; reference contents and storage are untouched.
+#' Applies [pb_validate_matrix()] to `result`, then compares its row and column
+#' names and their order with `input_matrix` and checks for `NA`, `NaN`, and
+#' infinite values. Never reorders or repairs output. Only the row and column
+#' names of `input_matrix` are read; its contents and storage are untouched.
 #'
 #' @param result Numeric feature-by-sample output matrix.
-#' @param input_matrix Reference with feature row names and sample column names,
-#'   including a delayed matrix. It is not coerced or matrix-content validated.
-#' @param features,samples Exactly `"exact"` for complete axis membership, or
-#'   `"subset"` to permit an output subset. Unknown output IDs always error.
-#' @param preserve_order One logical value; require input-relative axis order.
+#' @param input_matrix Matrix with feature row names and sample column names,
+#'   including a delayed matrix. It is not coerced, and its contents are not
+#'   checked.
+#' @param features,samples Exactly `"exact"` to require all names of the input,
+#'   or `"subset"` to permit an output subset. Unknown names in the output
+#'   always cause an error.
+#' @param preserve_order One logical value; require the order of the input.
 #' @param allow_na,allow_nan,allow_infinite One logical value each, permitting
 #'   ordinary `NA`, `NaN`, or either infinity independently in output.
-#' @return `result` invisibly and unchanged. Invalid output or policies error.
-#'   This checks neither observed-value preservation nor missingness changes.
+#' @return `result` invisibly and unchanged. Invalid output or settings cause an
+#'   error. This checks neither observed-value preservation nor missingness
+#'   changes.
 #' @export
 #' @md
 #' @examples

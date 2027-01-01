@@ -7,7 +7,7 @@ test_that("map_factors_to_colors", {
 
     expect_warning(
         sample_color_annt <- map_factors_to_colors(sample_annt),
-        "Too many colors, consider merging some covariate values for better visualisation"
+        "Too many colors, consider merging some factor levels for better visualisation"
     )
 
     expect_equal(names(sample_color_annt$MS_batch[1]), "Batch_1")
@@ -43,7 +43,7 @@ test_that("sample_annotation_to_colors", {
             factor_columns = factor_columns,
             numeric_columns = numeric_columns
         ),
-        "Too many colors, consider merging some covariate values for better visualisation"
+        "Too many colors, consider merging some factor levels for better visualisation"
     )
 
     expect_equal(names(color_scheme), c(factor_columns, numeric_columns))

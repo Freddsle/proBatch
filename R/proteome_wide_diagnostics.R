@@ -1,4 +1,4 @@
-#' cluster the data matrix to visually inspect which confounder dominates
+#' cluster the samples to see which technical or biological factor dominates
 #' @md
 #'
 #' @inheritParams proBatch
@@ -8,9 +8,8 @@
 #' \code{data_matrix}) will be printed
 #' @param label_font size of the font. Is active if \code{label_samples} is
 #' \code{TRUE}, ignored otherwise
-#' @param fill_the_missing numeric value determining how  missing values
-#' should be substituted. If \code{NULL}, features with
-#' missing values are excluded.
+#' @param fill_the_missing numeric value that replaces missing values. If
+#' \code{NULL}, features with missing values are excluded.
 #' @param ... other parameters of \code{plotDendroAndColors} from
 #' \code{WGCNA} package
 #' @param return_ggplot logical; when \code{TRUE}, the dendrogram is captured
@@ -29,7 +28,7 @@
 #'   graphics and several assays, a non-\code{NULL} value is an error. Ignored
 #'   by the default method.
 #' @param data_matrix Input object: matrix-like data or a
-#'   `ProBatchFeatures` instance.
+#'   `ProBatchFeatures` object.
 #' @param pbf_name Assay name(s) used when `data_matrix` is a
 #'   `ProBatchFeatures`.
 #' @param color_key logical; draw a key of the color bars to the right of the
@@ -351,9 +350,9 @@ plot_hierarchical_clustering <-
 #' plotted in this diagnostic plot (assumed to be present in
 #' \code{sample_annotation})
 #' @param fill_the_missing numeric value that the missing values are
-#'   substituted with, or \code{NULL} if features with missing
+#'   replaced with, or \code{NULL} if features with missing
 #'   values are to be excluded.
-#' @param color_for_missing special color to make missing values.
+#' @param color_for_missing special color to mark missing values.
 #' Usually black or white, depending on \code{heatmap_color}
 #' @param heatmap_color vector of colors used in heatmap (typically a gradient)
 #' @param cluster_rows boolean value determining if rows
@@ -368,7 +367,7 @@ plot_hierarchical_clustering <-
 #' to be mapped to the color.
 #' @param ... other parameters of \code{link[pheatmap]{pheatmap}}
 #' @param data_matrix Input object: matrix-like data or a
-#'   `ProBatchFeatures` instance.
+#'   `ProBatchFeatures` object.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param return_gridExtra Logical; for multiple assays, return an invisible
@@ -633,14 +632,14 @@ plot_heatmap_diagnostic <-
 #' (names should correspond to the levels of factors). Advisable to supply here
 #' color list returned by \code{sample_annotation_to_colors}
 #' @param fill_the_missing numeric value that the missing values are
-#'   substituted with, or \code{NULL} if features with missing
+#'   replaced with, or \code{NULL} if features with missing
 #'   values are to be excluded.
-#' @param color_for_missing special color to make missing values.
+#' @param color_for_missing special color to mark missing values.
 #' Usually black or white, depending on \code{heatmap_color}
 #' @param heatmap_color vector of colors used in heatmap (typically a gradient)
 #' @param ... other parameters of \code{link[pheatmap]{pheatmap}}
 #' @param data_matrix Input object: matrix-like data or a
-#'   `ProBatchFeatures` instance.
+#'   `ProBatchFeatures` object.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param return_gridExtra Logical; for multiple assays, return an invisible
@@ -956,7 +955,7 @@ plot_heatmap_generic <-
     }
     design_data <- sample_annotation[term_order]
     if (anyNA(design_data)) {
-        stop("Fixed PVCA requires non-missing factor annotations.")
+        stop("Fixed-effects PVCA requires non-missing factor annotations.")
     }
     design_data[] <- lapply(design_data, factor)
     # Internal names keep arbitrary annotation names out of formula parsing.
@@ -982,13 +981,13 @@ plot_heatmap_generic <-
             any(!is.finite(data_matrix))
     ) {
         stop(
-            "Fixed PVCA requires a finite numeric matrix with at least two features and two samples."
+            "Fixed-effects PVCA requires a finite numeric matrix with at least two features and two samples."
         )
     }
     centered <- data_matrix - rowMeans(data_matrix)
     if (any(matrixStats::colVars(centered) <= 0)) {
         stop(
-            "Fixed PVCA requires nonzero variance in every centered sample column."
+            "Fixed-effects PVCA requires nonzero variance in every centered sample column."
         )
     }
     eig <- eigen(stats::cor(centered), symmetric = TRUE)
@@ -1019,7 +1018,7 @@ plot_heatmap_generic <-
     totals <- colSums(sum_squares)
     if (any(totals <= .Machine$double.eps)) {
         stop(
-            "Fixed PVCA cannot partition a retained component with no sample variation."
+            "Fixed-effects PVCA cannot partition a retained component with no sample variation."
         )
     }
     shares <- sweep(sum_squares, 2L, totals, "/")
@@ -1099,7 +1098,7 @@ plot_heatmap_generic <-
     )
 }
 
-#' Calculate variance distribution by variable
+#' Calculate the proportion of variance explained by each factor (PVCA)
 #' @md
 #'
 #' @inheritParams proBatch
@@ -1112,21 +1111,21 @@ plot_heatmap_generic <-
 #'   components, with additive main effects by default.
 #' @param interactions For `model = "fixed"`, one logical value; `TRUE` adds
 #'   all pairwise interactions after the main effects. Defaults to `FALSE`.
-#'   This argument does not control the random backend's interactions;
+#'   This argument does not control the interactions of `pvca`;
 #'   requesting `TRUE` with `model = "random"` is an error.
 #' @param term_order For `model = "fixed"`, an optional permutation of the
 #'   retained factor names specifying sequential (Type I) sums-of-squares
 #'   order. `NULL` uses `factors_for_PVCA` order. In unbalanced or confounded
 #'   designs, earlier terms receive shared variation; balanced crossed designs
-#'   give order-independent main-effect shares. Pairwise terms, when requested,
-#'   follow main effects in formula order. Not supported for the random model.
-#' @param pca_threshold the percentile value of the minimum amount of the
-#'   variabilities that the selected principal components need to explain
-#' @param variance_threshold the percentile value of weight each of the factors
-#'   needs to explain (the rest will be lumped together)
-#' @param fill_the_missing numeric value determining how  missing values
-#' should be substituted. If \code{NULL}, features with
-#' missing values are excluded.
+#'   give order-independent proportions for the main effects. Pairwise terms,
+#'   when requested, follow main effects in formula order. Not supported for the
+#'   random-effects model.
+#' @param pca_threshold minimum proportion (0-1) of the variance that the
+#'   selected principal components explain together
+#' @param variance_threshold minimum proportion (0-1) of the variance that a
+#'   factor has to explain to be listed separately (the rest are pooled)
+#' @param fill_the_missing numeric value that replaces missing values. If
+#' \code{NULL}, features with missing values are excluded.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param ... For `ProBatchFeatures` input, additional per-assay arguments
@@ -1134,24 +1133,26 @@ plot_heatmap_generic <-
 #'   the default method's own `...` are currently ignored.
 #'
 #' @details
-#' The fixed model uses the supplied measurement scale without additional
-#' normalization: it centers each feature, decomposes the sample correlation
-#' matrix, and retains leading components reaching `pca_threshold` in `(0, 1]`,
-#' with at least three components when that many have positive eigenvalues.
-#' All declared annotations are treated as categorical. Each component's term
-#' and residual sums of squares are divided by their total and averaged using
-#' the retained eigenvalues as weights, so the returned shares sum to one.
-#' Fully aliased terms have zero incremental share in the declared order.
-#' Missing annotations in retained factors, nonfinite measurements after missing-value
-#' handling, undefined sample correlations, or retained components without
-#' sample variation cause an error. At least two features and two samples are
-#' required. Fixed and random shares are different estimands; versions of
-#' `pvca` may also preprocess input differently.
+#' The fixed-effects model uses the supplied measurement scale without
+#' additional normalization: it centers each feature, decomposes the sample
+#' correlation matrix, and retains leading components reaching `pca_threshold`
+#' in `(0, 1]`, with at least three components when that many have positive
+#' eigenvalues. All declared annotations are treated as categorical. Each
+#' component's term and residual sums of squares are divided by their total and
+#' averaged using the retained eigenvalues as weights, so the returned
+#' proportions sum to one. Fully aliased terms explain no further variance in
+#' the given order. Missing annotations in retained factors, nonfinite
+#' measurements after missing-value handling, undefined sample correlations, or
+#' retained components without sample variation cause an error. At least two
+#' features and two samples are required. The fixed-effects and random-effects
+#' models estimate different quantities; versions of `pvca` may also preprocess
+#' input differently.
 #'
 #' @name calculate_PVCA
-#' @return For matrix input, a data frame of Principal Variance Component
-#'   weights. For `ProBatchFeatures` input, one selected assay returns that data
-#'   frame and multiple assays return a named list of data frames.
+#' @return For matrix input, a data frame with the proportion of variance
+#'   explained by each factor (column `weights`). For `ProBatchFeatures` input,
+#'   one selected assay returns that data frame and multiple assays return a
+#'   named list of data frames.
 #' @export
 #'
 #' @examples
@@ -1364,30 +1365,29 @@ calculate_PVCA.ProBatchFeatures <- function(
 #' @export
 calculate_PVCA <- function(data_matrix, ...) UseMethod("calculate_PVCA")
 
-#' Plot variance distribution by variable
+#' Plot the proportion of variance explained by each factor (PVCA)
 #' @md
 #'
 #' @inheritParams proBatch
 #' @inheritParams calculate_PVCA
-#' @param term_order For the fixed model, an optional permutation of retained
+#' @param term_order For `model = "fixed"`, an optional permutation of retained
 #'   factor names controlling sequential sums of squares. `NULL` uses
 #'   `technical_factors` followed by `biological_factors`. See `calculate_PVCA()`.
 #' @param technical_factors vector \code{sample_annotation} column names that
-#' are technical covariates
+#' are technical factors
 #' @param biological_factors vector \code{sample_annotation} column names, that
-#'   are biologically meaningful covariates
+#'   are biologically meaningful factors
 #' @param colors_for_bars four-item color vector, specifying colors for the
 #'   following categories: c('residual', 'biological',
 #'   'biol:techn', 'technical')
-#' @param pca_threshold the percentile value of the minimum amount of the
-#'   variabilities that the selected principal components need to explain
-#' @param variance_threshold the percentile value of weight each of the
-#'  covariates needs to explain (the rest will be lumped together)
-#' @param fill_the_missing numeric value determining how  missing values
-#' should be substituted. If \code{NULL}, features with missing values are
-#' excluded.
+#' @param pca_threshold minimum proportion (0-1) of the variance that the
+#'   selected principal components explain together
+#' @param variance_threshold minimum proportion (0-1) of the variance that a
+#'   factor has to explain to be listed separately (the rest are pooled)
+#' @param fill_the_missing numeric value that replaces missing values. If
+#' \code{NULL}, features with missing values are excluded.
 #' @param data_matrix Input object: matrix-like data or a
-#'   `ProBatchFeatures` instance.
+#'   `ProBatchFeatures` object.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param return_gridExtra Logical; for multiple assays, return an invisible
@@ -1401,15 +1401,15 @@ calculate_PVCA <- function(data_matrix, ...) UseMethod("calculate_PVCA")
 #'   that annotates the stacked PVCA plot when `stacked_bar = TRUE`; elements
 #'   are joined with newlines.
 #' @param sort_stacked optional factor name used to order stacked bars when
-#'   `stacked_bar = TRUE`; assays are ordered by the explained variance of this
-#'   factor in descending order.
+#'   `stacked_bar = TRUE`; assays are ordered by the proportion of variance that
+#'   this factor explains, in descending order.
 #' @param category_order optional character vector specifying the category order
 #'   in a stacked PVCA plot.
 #' @param path_to_save_results optional directory where aggregated PVCA results
 #'   are written as CSV.
 #' @param ... For `ProBatchFeatures`, arguments forwarded to each assay's
 #'   default method. The default method accepts `add_values = TRUE` to annotate
-#'   bars with rounded weights; other unmatched arguments are ignored.
+#'   bars with rounded proportions; other unmatched arguments are ignored.
 #' @param base_size base size of the text in the plot
 #'
 #' @name plot_PVCA
@@ -1702,35 +1702,34 @@ plot_PVCA.ProBatchFeatures <- function(
 #' @export
 plot_PVCA <- function(data_matrix, ...) UseMethod("plot_PVCA")
 
-#' prepare the weights of Principal Variance Components
+#' prepare the proportions of variance explained (PVCA) for plotting
 #' @md
 #'
 #' @inheritParams proBatch
 #' @inheritParams calculate_PVCA
-#' @param term_order For the fixed model, an optional permutation of retained
+#' @param term_order For `model = "fixed"`, an optional permutation of retained
 #'   factor names controlling sequential sums of squares. `NULL` uses
 #'   `technical_factors` followed by `biological_factors`. See `calculate_PVCA()`.
 #' @param technical_factors vector \code{sample_annotation} column names that
-#' are technical covariates
+#' are technical factors
 #' @param biological_factors vector \code{sample_annotation} column names, that
-#'   are biologically meaningful covariates
-#' @param pca_threshold the percentile value of the minimum amount of the
-#'   variabilities that the selected principal components need to explain
-#' @param variance_threshold the percentile value of weight each of the
-#'  covariates needs to explain (the rest will be lumped together)
-#' @param fill_the_missing numeric value determining how  missing values
-#' should be substituted. If \code{NULL}, features with missing values are
-#' excluded.
+#'   are biologically meaningful factors
+#' @param pca_threshold minimum proportion (0-1) of the variance that the
+#'   selected principal components explain together
+#' @param variance_threshold minimum proportion (0-1) of the variance that a
+#'   factor has to explain to be listed separately (the rest are pooled)
+#' @param fill_the_missing numeric value that replaces missing values. If
+#' \code{NULL}, features with missing values are excluded.
 #' @param pbf_name Assay name(s) used when `data_matrix`
 #'   is a `ProBatchFeatures`.
 #' @param path_to_save_results optional directory where aggregated PVCA results
 #'   are written as `PVCA_results_aggregated.csv`.
 #' @param ... Additional arguments forwarded between methods.
 #'
-#' @return For matrix input, a plotting-ready data frame containing weights,
-#'   labels, and factor categories. For `ProBatchFeatures` input, one selected
-#'   assay returns that data frame and multiple assays return a named list of
-#'   data frames.
+#' @return For matrix input, a plotting-ready data frame containing the
+#'   proportions of variance explained (column `weights`), labels, and factor
+#'   categories. For `ProBatchFeatures` input, one selected assay returns that
+#'   data frame and multiple assays return a named list of data frames.
 #' @export
 #'
 #' @examples
@@ -2173,12 +2172,12 @@ prepare_PVCA_df <- function(data_matrix, ...) UseMethod("prepare_PVCA_df")
 #' plot PVCA, when the analysis is completed
 #' @md
 #'
-#' @param data_matrix Data frame of PVCA weights, typically the result of
+#' @param data_matrix Data frame of PVCA results, typically the output of
 #'   `prepare_PVCA_df()`, or a `ProBatchFeatures` object.
 #' @param sample_annotation data frame with:
 #' \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-#'   \item biological covariates
-#'   \item technical covariates (batches etc) }.
+#'   \item biological factors
+#'   \item technical factors (batches etc) }.
 #'   See \code{help("example_sample_annotation")}
 #' @param feature_id_col name of the column with feature/gene/peptide/protein
 #'   ID used in the long format representation \code{df_long}. In the wide
@@ -2195,8 +2194,8 @@ prepare_PVCA_df <- function(data_matrix, ...) UseMethod("prepare_PVCA_df")
 #' @param width option  determining the output image width
 #' @param height option  determining the output image height
 #' @param units units: 'cm', 'in' or 'mm'
-#' @param plot_title title of the plot (e.g., processing step + representation
-#'   level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))
+#' @param plot_title title of the plot (e.g., processing step + feature
+#'   level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))
 #' @param theme ggplot theme, by default \code{classic}.
 #'   Can be easily overridden
 #' @param base_size base size of the text in the plot
@@ -2210,16 +2209,17 @@ prepare_PVCA_df <- function(data_matrix, ...) UseMethod("prepare_PVCA_df")
 #'   `stacked_bar`, `stacked_plot_title`, `sort_stacked`, and `category_order`
 #'   control multi-assay presentation; remaining computation arguments,
 #'   including `path_to_save_results`, are forwarded to `prepare_PVCA_df()`.
-#'   For all inputs, `add_values = TRUE` annotates bars with rounded weights.
+#'   For all inputs, `add_values = TRUE` annotates bars with rounded
+#'   proportions.
 #'
 #' @return For data-frame input or one selected assay, a `ggplot` object. For
 #'   multiple `ProBatchFeatures` assays, `stacked_bar = TRUE` returns one
 #'   stacked `ggplot`; otherwise an arranged plot is returned invisibly. With
 #'   `return_gridExtra = TRUE`, an invisible list containing `grob` and the
 #'   named per-assay `plots` is returned.
-#' @details `plot_PVCA.df()` is retained as a directly callable compatibility
-#'   helper and registered for the historical `"df"` S3 class. Prepared PVCA
-#'   data frames can continue to call the helper directly.
+#' @details `plot_PVCA.df()` can be called directly with a prepared PVCA data
+#'   frame. It is also registered for the older `"df"` S3 class, so that
+#'   existing scripts still run.
 #' @method plot_PVCA df
 #' @export
 #' @rawNamespace export(plot_PVCA.df)
@@ -2503,7 +2503,7 @@ plot_PVCA.df <- function(
 
 #' Plot stacked PVCA results from saved CSV files
 #'
-#' When PVCA analysis has been run previously and the aggregated weights were
+#' When PVCA analysis has been run previously and the aggregated results were
 #' written to disk (one `PVCA_results_aggregated.csv` per assay), this helper
 #' rebuilds the stacked bar summary without rerunning the analysis.
 #'
@@ -2527,7 +2527,8 @@ plot_PVCA.df <- function(
 #' @param category_order Optional character vector specifying the order of
 #'   categories in the stacked plot.
 #'
-#' @return A `ggplot` object showing the stacked PVCA weights.
+#' @return A `ggplot` object showing the stacked proportions of variance
+#'   explained.
 #'
 #' @examples
 #' pvca_dir <- tempfile("saved_pvca_")
@@ -2645,8 +2646,8 @@ plot_PVCA_stacked_from_saved <- function(
 #'   Use together with `x_nPC` to override `PC_to_plot`.
 #' @param fill_the_missing Missing-value handling shared by PCA, t-SNE, and
 #'   UMAP. A finite numeric scalar replaces missing values and defaults to
-#'   \code{-1}; \code{NULL} or \code{FALSE} removes incomplete features. The
-#'   function warns before applying either non-error handling path.
+#'   \code{-1}; \code{NULL} or \code{FALSE} removes features with missing
+#'   values. The function warns in both cases.
 #' @param base_size base size of the text in the plot
 #' @param theme_name Plot theme name. Only \code{"classic"} is currently
 #'   implemented; use \code{NULL} for the default ggplot theme.
@@ -2656,8 +2657,8 @@ plot_PVCA_stacked_from_saved <- function(
 #' @param point_alpha Alpha transparency for plotted points.
 #' @param marginal_density Logical or a single column name. If `TRUE`, add
 #'   marginal density plots grouped by `color_by`. If a column name is
-#'   provided, densities are grouped by that column. Numeric-like grouping
-#'   columns fall back to pooled marginals.
+#'   provided, densities are grouped by that column. For numeric-like grouping
+#'   columns, one density of all samples is drawn.
 #' @param pbf_name Assay name(s) used when `data_matrix` is a
 #'   `ProBatchFeatures`.
 #' @param return_gridExtra Logical; for multiple assays, return an invisible
@@ -2971,24 +2972,25 @@ plot_PCA <- function(data_matrix, ...) UseMethod("plot_PCA")
 #' @param perplexity Positive t-SNE perplexity. Values above
 #'   `max(1, floor((n_samples - 1) / 3))` are reduced with a warning.
 #' @param initial_dims Positive integer number of input dimensions retained by
-#'   the initial PCA step performed by the backend.
+#'   the initial PCA step of `Rtsne::Rtsne()`.
 #' @param max_iter Positive integer number of t-SNE iterations.
 #' @param random_seed Optional integer seed for reproducible t-SNE coordinates.
-#'   A supplied seed is scoped to the backend call and leaves the caller's
-#'   random-number state unchanged. When `NULL`, the caller controls that state.
+#'   A supplied seed is used only for the `Rtsne::Rtsne()` call and leaves the
+#'   random-number state of your session unchanged. When `NULL`, that state is
+#'   used.
 #' @param use_plotlyrender Logical; return a `plotly` object instead of a
 #'   `ggplot`.
 #' @param plotly_param Named list of optional arguments such as `width` and
 #'   `height` passed to `plotly::plot_ly()`.
-#' @param assay_args `ProBatchFeatures` method only. A named list keyed by
-#'   selected assay, with each value a named list that overrides shared
-#'   default-method arguments for that assay.
+#' @param assay_args `ProBatchFeatures` method only. A list with entries named
+#'   by assay, each a named list that overrides shared default-method arguments
+#'   for that assay.
 #' @param return_subplots Logical; combine multiple interactive assay plots with
 #'   `plotly::subplot()`.
 #' @param subplot_ncol Optional positive integer number of subplot columns.
 #' @param share_axes One logical value shared by both axes, or two logical
 #'   values for the x and y axes.
-#' @param ... Named backend arguments forwarded to `Rtsne::Rtsne()` by the
+#' @param ... Named arguments forwarded to `Rtsne::Rtsne()` by the
 #'   default method. In the `ProBatchFeatures` method these are shared
 #'   default-method arguments.
 #'
@@ -3264,11 +3266,12 @@ plot_TSNE <- function(data_matrix, ...) UseMethod("plot_TSNE")
 #' @param n_components Integer embedding dimensionality of at least two. The
 #'   first two dimensions are plotted.
 #' @param random_state Optional integer placed in the UMAP configuration for
-#'   reproducible coordinates. When `NULL`, the caller controls randomness.
+#'   reproducible coordinates. When `NULL`, the random-number state of your
+#'   session is used.
 #' @param spread Optional positive numeric UMAP spread.
 #' @param learning_rate Optional positive numeric UMAP learning rate, forwarded
-#'   as the backend configuration's `alpha` value.
-#' @param ... Named backend arguments forwarded to `umap::umap()` by the
+#'   as the `alpha` value of the `umap` configuration.
+#' @param ... Named arguments forwarded to `umap::umap()` by the
 #'   default method. In the `ProBatchFeatures` method these are shared
 #'   default-method arguments.
 #'
@@ -3663,11 +3666,11 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     }
     rownames(data_matrix) <- .pb_validate_identifiers(
         rownames(data_matrix),
-        "`data_matrix` feature axis"
+        "`data_matrix` rows"
     )
     colnames(data_matrix) <- .pb_validate_identifiers(
         colnames(data_matrix),
-        "`data_matrix` sample axis"
+        "`data_matrix` columns"
     )
     data_matrix
 }
@@ -3913,9 +3916,9 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
     collisions <- intersect(dot_names, forbidden)
     if (length(collisions)) {
         stop(
-            "Cannot override Core-owned `",
+            "Cannot override `",
             backend,
-            "()` argument(s): ",
+            "()` argument(s) that proBatch sets: ",
             paste(collisions, collapse = ", "),
             ".",
             call. = FALSE
@@ -4302,7 +4305,7 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
                 ),
                 error = function(e) {
                     warning(sprintf(
-                        "Cannot group marginal densities by '%s': %s. Plotting pooled marginals.",
+                        "Cannot group marginal densities by '%s': %s. Plotting one density of all samples.",
                         density_by,
                         e$message
                     ))
@@ -4329,13 +4332,13 @@ plot_UMAP <- function(data_matrix, ...) UseMethod("plot_UMAP")
                     identical(density_info$type, "numeric")
             ) {
                 warning(sprintf(
-                    "marginal_density grouping column '%s' is numeric-like; plotting pooled marginals.",
+                    "marginal_density grouping column '%s' is numeric-like; plotting one density of all samples.",
                     density_by
                 ))
             }
         } else {
             warning(sprintf(
-                "marginal_density grouping column '%s' not found; plotting pooled marginals.",
+                "marginal_density grouping column '%s' not found; plotting one density of all samples.",
                 density_by
             ))
         }

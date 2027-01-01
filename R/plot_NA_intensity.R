@@ -4,8 +4,8 @@
 #' proportion of missing values, optionally stratified by a sample-level
 #' grouping variable. A scatter plot with a spline-smoothed trend and per-group
 #' Spearman correlations is returned. The x-axis label assumes that the input
-#' intensities are log2 transformed; callers using another scale can relabel
-#' the returned plot.
+#' intensities are log2 transformed; relabel the returned plot if you use
+#' another scale.
 #'
 #' @param x A data container.
 #'   For the `ProBatchFeatures` method this must be a `ProBatchFeatures`
@@ -17,8 +17,8 @@
 #'   `SummarizedExperiment`, `colData(x)` is used by default.
 #' @param sample_id_col Optional column in `sample_annotation` providing
 #'   unique sample identifiers.
-#' @param color_by Column name in `sample_annotation` used to stratify
-#'   features into sample groups. When `NULL`, all samples are
+#' @param color_by Column name in `sample_annotation` used to divide the
+#'   samples into groups. When `NULL`, all samples are
 #'   treated as a single group.
 #' @param color_scheme Colour mapping for groups.
 #'   Accepts `"brewer"` (default), a named vector of colours, or a named list

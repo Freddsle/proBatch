@@ -5,8 +5,8 @@
 #' assays at once by arranging the resulting heatmaps into a
 #' user-controlled grid layout.
 #'
-#' For a grouped view that collapses samples by metadata and shows within-group
-#' observed fractions, see [plot_grouped_NA_heatmap()].
+#' For a grouped view that collapses samples by metadata and shows the
+#' proportion of observed values per group, see [plot_grouped_NA_heatmap()].
 #'
 #' @param x A data container. For the `ProBatchFeatures` method this must be a
 #'   `ProBatchFeatures` object. The default method accepts any matrix-like
@@ -209,7 +209,7 @@ plot_NA_heatmap.ProBatchFeatures <- function(
 #' Plot grouped missing-value heatmap(s)
 #'
 #' Visualise assay missingness after collapsing samples into groups defined by
-#' one or more metadata columns. Each heatmap cell stores the fraction of
+#' one or more metadata columns. Each heatmap cell stores the proportion of
 #' samples in the group with an observed value. The annotation bar mirrors the
 #' grouping variables, so multiple `color_by` columns appear as
 #' multiple annotation tracks.
@@ -225,19 +225,19 @@ plot_NA_heatmap.ProBatchFeatures <- function(
 #'   is named `.group_label`. For up to 20 groups, the labels use the full
 #'   `fontsize` unless `fontsize_col` is supplied.
 #' @param use_subset Logical; for `ProBatchFeatures` inputs, randomly subset
-#'   assays over 5000 rows. All sample columns are retained so grouped
-#'   fractions and group sizes remain exact.
-#' @param force_binarization Optional threshold used to binarize grouped
-#'   observed fractions. Use `FALSE` (default) to retain fractions, `TRUE` to
-#'   use `0.5`, or a single numeric value in `[0, 1]` to mark group cells with
-#'   observed fraction greater than or equal to the threshold as present and
-#'   lower values as missing.
+#'   assays over 5000 rows. All sample columns are retained so proportions and
+#'   group sizes remain exact.
+#' @param force_binarization Optional threshold used to binarize the proportions
+#'   of observed values. Use `FALSE` (default) to retain proportions, `TRUE` to
+#'   use `0.5`, or a single numeric value in `[0, 1]` to mark group cells with a
+#'   proportion greater than or equal to the threshold as present and lower
+#'   values as missing.
 #'
 #' @return For a single assay the returned value is the `pheatmap` object. When
 #'   multiple assays are requested a list is returned invisibly with elements
 #'   `grob` (the arranged heatmaps) and `heatmaps` (individual `pheatmap`
-#'   objects). Assays without incomplete group-level patterns
-#'   are skipped with a warning.
+#'   objects). Assays without missing values, or with none left after
+#'   `force_binarization`, are skipped with a warning.
 #'
 #' @examples
 #' missing_matrix <- matrix(
@@ -435,7 +435,7 @@ plot_grouped_NA_heatmap.ProBatchFeatures <- function(
 #'   colours, or a named list such as returned by
 #'   [sample_annotation_to_colors()].
 #' @param col_vector Optional vector of colours recycled across grouped density
-#'   lines defined by `color_by`. When supplied, this compatibility argument
+#'   lines defined by `color_by`. When supplied, this older argument
 #'   takes precedence over `color_scheme`.
 #' @param facet_scales Scaling behaviour passed to [ggplot2::facet_wrap()] when
 #'   multiple assays are plotted.
@@ -609,7 +609,7 @@ plot_NA_density.ProBatchFeatures <- function(
     )
 }
 
-#' Plot missing-value frequency distribution
+#' Plot in how many samples each feature is observed
 #'
 #' Display how many features are observed in a given number of samples.
 #'
@@ -617,10 +617,10 @@ plot_NA_density.ProBatchFeatures <- function(
 #' @param fill Colour used for the columns in the frequency plot.
 #' @param facet_scales Scaling behaviour for facets when plotting multiple
 #'   assays.
-#' @param show_percent Logical; display percentages instead of raw counts.
+#' @param show_percent Logical; display percentages instead of feature numbers.
 #' @param ... Additional arguments are currently ignored.
 #'
-#' @return A `ggplot` object showing the frequency distribution.
+#' @return A `ggplot` object showing this distribution.
 #'
 #' @examples
 #' missing_matrix <- matrix(

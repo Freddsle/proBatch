@@ -606,8 +606,8 @@ plot_boxplot.ProBatchFeatures <- function(
 #' Plot per-sample mean or boxplots for initial assessment
 #'
 #' Plot per-sample means or boxplots showing medians and quantiles. For ordered
-#' samples, such as consecutive mass-spectrometry runs, the plots show
-#' order-associated effects.
+#' samples, such as consecutive mass spectrometry runs, the plots show
+#' run-order effects.
 #'
 #' @inheritParams proBatch
 #' @param color_scheme Either `"brewer"` for an inferred palette or a named

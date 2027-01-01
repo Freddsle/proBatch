@@ -33,7 +33,7 @@ long_to_matrix <- function(
         sep = " ~ "
     ))
     if (!is.null(qual_col)) {
-        message("removing imputed values (requants)")
+        message("removing imputed (requantified) values")
         df_long <- df_long %>%
             mutate(
                 !!sym(measure_col) := ifelse(
@@ -61,7 +61,7 @@ long_to_matrix <- function(
 #'
 #' @inheritParams proBatch
 #'
-#' @param step normalization step (e.g. \code{Raw} or \code{Normalized}.
+#' @param step processing step (e.g. \code{Raw} or \code{Normalized}).
 #' Useful if consecutive steps are compared in plots. Note
 #'   that in plots these are usually ordered alphabetically, so it's worth
 #'   naming with numbers, e.g. \code{1_raw}, \code{2_quantile}
@@ -94,13 +94,13 @@ matrix_to_long <- function(
     if (!is.null(rownames(data_matrix))) {
         rownames(data_matrix) <- .pb_validate_identifiers(
             rownames(data_matrix),
-            "`data_matrix` feature axis"
+            "`data_matrix` rows"
         )
     }
     if (!is.null(colnames(data_matrix))) {
         colnames(data_matrix) <- .pb_validate_identifiers(
             colnames(data_matrix),
-            "`data_matrix` sample axis"
+            "`data_matrix` columns"
         )
     }
     df_long <- data_matrix %>%
@@ -138,8 +138,8 @@ matrix_to_long <- function(
 
 #' Prepare peptide annotation from long format data frame
 #'
-#' Create light-weight peptide annotation data frame for selection
-#' of illustrative proteins
+#' Create a small peptide annotation data frame, e.g. for selection
+#' of proteins to plot
 #'
 #' @inheritParams proBatch
 #'

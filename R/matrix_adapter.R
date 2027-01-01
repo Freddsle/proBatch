@@ -1,10 +1,10 @@
 #' Validate a feature-by-sample matrix without changing it
 #'
-#' Requires a numeric matrix with at least one feature and one sample. Both
-#' axes must have unique, non-missing identifiers that are not empty or entirely
-#' whitespace. Identifiers are checked without trimming or replacing them.
+#' Requires a numeric matrix with at least one feature and one sample. Row and
+#' column names must be unique, non-missing, and not empty or entirely
+#' whitespace. They are checked without trimming or replacing them.
 #' Missing values (including `NA` and `NaN`) and infinite values are allowed;
-#' missing-value handling and finite-value requirements are separate policies.
+#' how they are handled is decided separately.
 #'
 #' @param data_matrix Numeric matrix with features in rows and samples in
 #'   columns. Matrix-like objects and data frames are not coerced.
@@ -28,17 +28,17 @@ pb_validate_matrix <- function(data_matrix) {
 #' Apply a matrix-oriented method safely
 #'
 #' Converts supported inputs to a numeric feature-by-sample matrix, aligns
-#' sample annotation by identifiers, invokes a function or registered step,
-#' validates its result, and reconstructs long data without
-#' joins or Cartesian expansion.
-#' Input matrices satisfy \code{pb_validate_matrix()} before missing-value
-#' handling and invocation. Returned matrices use the same validator before
-#' any long-output restoration.
+#' sample annotation by identifiers, runs a function or registered step,
+#' validates its result, and, for long input, returns long data without
+#' duplicating rows.
+#' Input matrices satisfy \code{pb_validate_matrix()} before missing values are
+#' handled and the method runs. Returned matrices pass the same check before
+#' any conversion back to long format.
 #'
 #' @param x Numeric feature-by-sample matrix or long data frame.
 #'   \code{ProBatchFeatures} objects must be transformed with
-#'   \code{pb_transform()} so storage and lineage are preserved.
-#' @param fun Function or registered step identifier. The method receives the
+#'   \code{pb_transform()}, which stores the result and its processing history.
+#' @param fun Function or name of a registered step. The method receives the
 #'   numeric matrix as its first argument. Aligned \code{sample_annotation} is
 #'   also supplied when the method declares that argument or accepts \code{...}.
 #' @param sample_annotation Optional data frame aligned by
@@ -47,19 +47,19 @@ pb_validate_matrix <- function(data_matrix) {
 #' @param sample_id_col Sample identifier column for long input and annotation.
 #' @param measure_col Numeric measurement column for long input.
 #' @inheritParams pb_validate_missing_policy
-#' @param keep_all Long-output column policy. \code{"default"} preserves the
+#' @param keep_all Columns kept in long output. \code{"default"} preserves the
 #'   input columns, \code{"all"} also appends non-conflicting annotation
 #'   columns, and \code{"minimal"} retains only the feature, sample,
 #'   and measurement columns.
-#' @param ... Additional arguments forwarded to \code{fun}. The adapter-owned
-#'   \code{data_matrix} and \code{sample_annotation} arguments must not be
+#' @param ... Additional arguments forwarded to \code{fun}. This function sets
+#'   \code{data_matrix} and \code{sample_annotation}, so they must not be
 #'   supplied through \code{...}.
 #'
 #' @return A validated numeric matrix for matrix input, or a long data frame
 #'   whose retained rows remain in their original relative order. If the method
-#'   returns a \code{pb_step_result}, the adapter returns a
+#'   returns a \code{pb_step_result}, this function returns a
 #'   \code{pb_step_result} with the validated or restored data
-#'   and unchanged artifacts.
+#'   and unchanged additional results.
 #' @export
 #' @examples
 #' matrix_input <- matrix(
@@ -93,8 +93,9 @@ pb_apply_matrix_method <- function(
 ) {
     if (inherits(x, "ProBatchFeatures")) {
         stop(
-            "`ProBatchFeatures` transformations must use `pb_transform()` ",
-            "so assay storage, lineage, and operation logging are preserved.",
+            "`ProBatchFeatures` objects must be transformed with ",
+            "`pb_transform()`, which stores the result and its processing ",
+            "history.",
             call. = FALSE
         )
     }
@@ -135,7 +136,8 @@ pb_apply_matrix_method <- function(
         )
         if (length(reserved)) {
             stop(
-                "Do not supply adapter-owned argument(s) through `...`: ",
+                "`pb_apply_matrix_method()` sets these argument(s) itself; ",
+                "do not supply them through `...`: ",
                 paste(unique(reserved), collapse = ", "),
                 ".",
                 call. = FALSE
@@ -253,10 +255,10 @@ pb_apply_matrix_method <- function(
         )
     }
 
-    axes <- list(feature = rownames(value), sample = colnames(value))
+    axes <- list(rows = rownames(value), columns = colnames(value))
     for (axis in names(axes)) {
         identifiers <- axes[[axis]]
-        axis_context <- paste0(context, " ", axis, " axis")
+        axis_context <- paste(context, axis)
         .pb_validate_identifiers(identifiers, axis_context)
         if (
             !allow_blank_identifiers &&
@@ -264,7 +266,7 @@ pb_apply_matrix_method <- function(
         ) {
             stop(
                 axis_context,
-                " contains blank identifiers.",
+                " must not contain whitespace-only identifiers.",
                 call. = FALSE
             )
         }
@@ -442,7 +444,7 @@ pb_apply_matrix_method <- function(
         if (nrow(result) != nrow(input_matrix)) {
             stop(
                 "Method output cannot change the number of features when ",
-                "the input feature axis is unnamed.",
+                "the input rows are unnamed.",
                 call. = FALSE
             )
         }

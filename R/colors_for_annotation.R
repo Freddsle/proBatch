@@ -195,7 +195,7 @@ map_factors_to_colors <- function(annotation_df_factors) {
 
     if (any(nlev_covariate > 50)) {
         warning(
-            "Too many colors, consider merging some covariate values for better visualisation\n"
+            "Too many colors, consider merging some factor levels for better visualisation\n"
         )
     } else if (any(nlev_covariate > 20)) {
         warning("Some colors will be hard to distinguish...")
@@ -354,8 +354,8 @@ check_rare_levels <- function(column) {
 #'
 #' @param column column of the data whose rare categories need to be merged to
 #' "other"
-#' @param rare_thr minimal number of times for a category to be represented to
-#' be declared as "rare" and converted to "other"
+#' @param rare_thr categories that occur fewer times than this are "rare" and
+#' converted to "other"
 #'
 #' @keywords internal
 #'
@@ -561,8 +561,7 @@ convert_annotation_classes <- function(df, factor_columns, numeric_columns) {
 #' Turn color list to df (to use in the hierarchical clustering)
 #'
 #' @param color_list list of colors
-#' @param sample_annotation factor-based configuration
-#' of the sample annotation
+#' @param sample_annotation data frame with the sample annotation
 #' @param sample_id_col Column containing sample identifiers. When absent or
 #'   unusable, row names and then row positions are used.
 #'

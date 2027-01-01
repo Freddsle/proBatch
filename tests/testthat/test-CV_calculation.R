@@ -97,7 +97,7 @@ test_that("unlogging reproduces original CV", {
                 biospecimen_id_col = "biospec",
                 unlog = TRUE
             ),
-            "reversing log-transformation"
+            "back-transforming log intensities"
         ),
         "only total CV will be calculated"
     )

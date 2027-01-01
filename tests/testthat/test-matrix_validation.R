@@ -159,7 +159,7 @@ test_that("matrix output validation preserves results and reads only reference a
     rownames(result)[[1L]] <- " \t"
     expect_error(
         pb_validate_matrix_output(result, reference),
-        "blank identifiers"
+        "whitespace-only identifiers"
     )
 })
 

@@ -49,7 +49,7 @@ test_that("canonical registration and aliases are collision-safe", {
             step_fun,
             package = "utils"
         ),
-        "collides with alias"
+        "already an alias of step"
     )
     expect_error(
         pb_register_step(
@@ -58,7 +58,7 @@ test_that("canonical registration and aliases are collision-safe", {
             package = "utils",
             aliases = "registry_alpha"
         ),
-        "collides with canonical"
+        "already the name of a registered step"
     )
 
     expect_false(pb_has_step("registry_beta"))
@@ -135,7 +135,7 @@ test_that("aliases resolve canonically with provider identity", {
             package = NA_character_,
             require_available = FALSE
         ),
-        "not an ordinary registration"
+        "was recorded from outside a package"
     )
 })
 
@@ -165,7 +165,7 @@ test_that("availability reports unloaded providers and requirements", {
     )
     expect_error(
         .pb_resolve_step("registry_unloaded_provider"),
-        "provider namespace .* is not loaded"
+        "package .* is not loaded"
     )
 
     expect_silent(pb_register_step(
@@ -188,7 +188,7 @@ test_that("availability reports unloaded providers and requirements", {
             "registry_ordinary_replay",
             package = NA_character_
         ),
-        "recorded as an ordinary registration is not registered",
+        "recorded without a package, is not registered",
         fixed = TRUE
     )
 })
@@ -318,7 +318,7 @@ test_that("selective unregister rejects invalid selections without mutation", {
     before <- pb_list_steps(details = TRUE)
 
     invalid <- list(
-        "not owned by provider" = c("registry_owned", "registry_foreign"),
+        "not registered by package" = c("registry_owned", "registry_foreign"),
         "not aliases" = c("registry_owned", "registry_owned_alias"),
         "`steps`" = c("registry_owned", "registry_owned"),
         "`steps`" = c("registry_owned", NA_character_),

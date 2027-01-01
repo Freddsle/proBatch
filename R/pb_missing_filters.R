@@ -5,9 +5,9 @@
 #'
 #' These wrappers delegate to the corresponding `QFeatures` generics while
 #' ensuring that the requested assays remain part of the `ProBatchFeatures`
-#' object. Only assays that are already materialised can be modified. If a
-#' transformation step was applied as a "fast" step (log, log2, etc.), consider
-#' re-running it with `store_fast_steps = TRUE`.
+#' object. Only stored assays can be modified. If a processing step was applied
+#' as a "fast" step (log, log2, etc.), consider re-running it with
+#' `store_fast_steps = TRUE`.
 #'
 #' @param object A `ProBatchFeatures` object.
 #' @param pbf_name Character vector of assay names. Defaults to
@@ -19,13 +19,12 @@
 #' @param final_name Character (used by `pb_filterNA()` and
 #'   `pb_groupfilterNA()`), name for the modified assay(s) if `inplace` is
 #'   `FALSE`. An explicit value must provide one unique, non-missing, non-empty
-#'   name per selected assay. A collision with a stored assay or virtual
-#'   operation-log target is accepted only for an exact idempotent retry with
-#'   identical data, parent assay, and stable lineage origin. Explicit names
-#'   are never recycled or disambiguated. If `NULL` (default), the original
-#'   name(s) receive suffix `_filteredNA` or `_groupfilteredNA`, respectively;
-#'   generated collisions across the stored and virtual result namespace are
-#'   disambiguated with numeric suffixes.
+#'   name per selected assay. A name that a stored or unstored assay already
+#'   uses is accepted only if the call repeats the one that created that assay,
+#'   with identical data, source assay, and settings. Explicit names
+#'   are never recycled or changed. If `NULL` (default), the original
+#'   name(s) receive suffix `_filteredNA` or `_groupfilteredNA`, respectively,
+#'   and a number if that name is already in use.
 #' @param group_cols Character vector (used by `pb_groupfilterNA()` only)
 #'   specifying sample-annotation column(s) that define the groups within which
 #'   missingness must be evaluated.
@@ -44,7 +43,7 @@
 #'   passes in at least one group).
 #' @param ... Additional parameters forwarded to the underlying
 #'   `QFeatures` method where applicable.
-#' @param force If `TRUE`, remove the virtual assays an in-place change would
+#' @param force If `TRUE`, remove the unstored assays an in-place change would
 #'   invalidate, and the assays derived from them, instead of failing; see
 #'   Details. Default: `FALSE`.
 #' @return `pb_zeroIsNA()`, `pb_infIsNA()`, `pb_filterNA()` and
@@ -58,12 +57,12 @@
 #'   feature did not pass the threshold are replaced with `NA`.
 #'
 #'   With in-place `pb_filterNA()`, QFeatures preserves valid assay links and
-#'   prunes their hits to the retained features. In-place `pb_groupfilterNA()`
+#'   drops the links of removed features. In-place `pb_groupfilterNA()`
 #'   replaces the assay directly and may remove affected links when feature
 #'   rows change; QFeatures warns when this occurs. Use `inplace = FALSE` to
 #'   keep existing links unchanged.
 #'
-#'   Virtual (unstored) assays, such as the default `log2` step of
+#'   Unstored assays, such as the result of the default `log2` step of
 #'   [pb_transform()], are recomputed from the stored assay they come from.
 #'   Changing that assay in place would invalidate them, so the call stops
 #'   with an error listing them. Run these helpers before transforming, filter
@@ -151,8 +150,9 @@ NULL
         stop(
             "`",
             caller,
-            "()` would change stored assays that virtual assays are replayed ",
-            "from, so these would no longer match their recorded lineage: ",
+            "()` would change stored assays from which these unstored assays ",
+            "are recomputed, so they would no longer match their processing ",
+            "history: ",
             quoted(dependents$replayed),
             ". Apply in-place operations before transforming, use ",
             "`inplace = FALSE` (filters only), or store them first with ",
@@ -169,8 +169,8 @@ NULL
         caller,
         "()` removed ",
         quoted(removed),
-        ": virtual assays replayed from the changed assays and the assays ",
-        "derived from them."
+        ": unstored assays recomputed from the changed assays, and the ",
+        "assays derived from them."
     )
     list(
         object = .pb_remove_assays(object, removed),
@@ -701,9 +701,9 @@ pb_groupfilterNA <- function(
             logged_only <- intersect(missing, recorded)
             if (length(logged_only)) {
                 extra_msg <- paste0(
-                    " These assays only exist as logged fast steps. ",
-                    "Re-run the originating transformation with `store_fast_steps = TRUE` ",
-                    "or `store_intermediate = TRUE` to materialise them."
+                    " Only their steps are recorded. ",
+                    "Re-run the step that creates them with `store_fast_steps = TRUE` ",
+                    "or `store_intermediate = TRUE` to store them."
                 )
             }
         }

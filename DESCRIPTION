@@ -9,10 +9,10 @@ Authors@R: c(
     person("Olga", "Zolotareva", email = "olga.zolotareva@uni-hamburg.de", role = "aut"),
     person("Yuliya", "Burankova", email = "yuliya.burankova@uni-hamburg.de", role = "cre")   
   )
-Description: These tools facilitate batch effects analysis and correction in 
-  high-throughput experiments. It was developed primarily for mass-spectrometry proteomics (DIA/SWATH), 
+Description: These tools facilitate batch effect analysis and correction in
+  high-throughput experiments. It was developed primarily for mass spectrometry proteomics (DIA/SWATH),
   but could also be applicable to most omic data with minor adaptations. The package contains functions 
-  for diagnostics (proteome/genome-wide and feature-level), correction (normalization and batch effects 
+  for diagnostics (proteome/genome-wide and feature-level), correction (normalization and batch effect
   correction) and quality control. Non-linear fitting based approaches were also included to deal with 
   complex, mass spectrometry-specific signal drifts.
 biocViews: BatchEffect, Normalization, Preprocessing, Software, MassSpectrometry, Proteomics, QualityControl, Visualization

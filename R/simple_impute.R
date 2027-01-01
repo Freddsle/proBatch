@@ -7,13 +7,13 @@
 #' Impute missing values with one deterministic single-value rule
 #'
 #' Replaces `NA` with a constant or a fraction of an observed minimum,
-#' optionally capped at an observed quantile. The registered Core steps
+#' optionally capped at an observed quantile. The registered proBatch steps
 #' `"imputeConstant"` and `"imputeMinimum"` use this implementation without
 #' random noise or fallback rules.
 #'
 #' @section Scale convention:
 #' With `log_base = NULL`, the fill is `fraction * minimum`; a non-positive
-#' raw-scale minimum is an error. With `log_base = b`, the fill is
+#' minimum is an error. With `log_base = b`, the fill is
 #' `minimum + log(fraction, base = b)`, so `log_base = 2` and
 #' `fraction = 0.5` give `minimum - 1`. Quantile caps use the supplied scale.
 #' Log bases must be greater than 1 so that a fraction below 1 lowers the
@@ -26,15 +26,15 @@
 #' or `scope = "sample"` with `cap_scope = "global"`.
 #'
 #' @section Missing values:
-#' Only `NA` is missing. `NaN` and infinite cells cause errors reporting
-#' their count and the first affected `feature/sample` cells. A feature or
+#' Only `NA` is missing. `NaN` and infinite values cause errors reporting
+#' their count and the first affected `feature/sample` pairs. A feature or
 #' sample without observed values causes an error when its minimum or cap
 #' is needed. The registered steps keep missing input and do not accept
 #' `fill_the_missing`. Use `missing = "keep"` with [pb_apply_matrix_method()].
 #'
-#' @section Provenance:
+#' @section Returned details:
 #' With `details = TRUE`, a [pb_step_result()] contains the imputed matrix
-#' in `data` and these `artifacts`, in order:
+#' in `data` and these additional results in `artifacts`, in order:
 #' - `fill_values`: the uncapped rule values, named by feature for
 #'   `scope = "feature"`, by sample for `scope = "sample"`, and one unnamed
 #'   value for `scope = "global"` or `method = "constant"`;
@@ -42,14 +42,14 @@
 #'   `cap_scope = "global"`, `NULL` without a cap;
 #' - `imputed`: a logical matrix with the input dimensions and dimnames,
 #'   `TRUE` where a value was filled;
-#' - `n_imputed`: the number of filled cells;
+#' - `n_imputed`: the number of imputed values;
 #' - `settings`: the `method`, `value`, `scope`, `fraction`, `log_base`,
 #'   `cap_quantile`, `cap_scope`, and `quantile_type`. Minimum-only settings
 #'   are `NULL` for the constant rule; `value` is `NULL` for the minimum rule.
 #'
-#' Registered steps always return this structured result. [pb_transform()]
-#' records the parameters and lineage; [pb_step_artifacts()] retrieves the
-#' artifacts from a stored assay.
+#' Registered steps always return these details. [pb_transform()]
+#' records the parameters and the processing history; [pb_step_artifacts()]
+#' retrieves the details of a stored assay.
 #'
 #' @param data_matrix Numeric feature-by-sample matrix satisfying
 #'   [pb_validate_matrix()]. `NA` is missing; `NaN` and infinite values are
@@ -64,8 +64,9 @@
 #' @param fraction Fraction of the minimum in `(0, 1]`; `0.5` gives the
 #'   half-minimum and `1` the plain minimum. Ignored for
 #'   `method = "constant"`.
-#' @param log_base `NULL` for raw values, or one finite log base greater than 1
-#'   for already log-transformed values. Only used with `method = "minimum"`.
+#' @param log_base `NULL` for values on the original (not log) scale, or one
+#'   finite log base greater than 1 for already log-transformed values. Only
+#'   used with `method = "minimum"`.
 #' @param cap_quantile Optional cap probability in `(0, 1)`, supplied together
 #'   with `cap_scope`. Only used with `method = "minimum"`.
 #' @param cap_scope `"sample"` or `"global"`, supplied together with
@@ -74,13 +75,13 @@
 #'   for the cap. The default is R's type 7. Ignored for
 #'   `method = "constant"`.
 #' @param details One logical value. `FALSE` returns the imputed matrix;
-#'   `TRUE` returns a [pb_step_result()] with the artifacts described above.
+#'   `TRUE` returns a [pb_step_result()] with the details described above.
 #'
-#' @return The imputed numeric matrix with unchanged observed values,
-#'   dimnames, and order, or a [pb_step_result()] carrying it when
-#'   `details = TRUE`. Complete input is returned with unchanged data.
-#'   Integer inputs retain integer storage for integer fills; double fills
-#'   can promote the result to double.
+#' @return The imputed numeric matrix with unchanged observed values, dimnames,
+#'   and order, or a [pb_step_result()] carrying it when `details = TRUE`.
+#'   Complete input is returned with unchanged data. Integer inputs retain
+#'   integer storage for integer fill values; other fill values can promote the
+#'   result to double.
 #' @references Noszka et al. (2023), doi:10.1038/s41467-023-42364-6, use
 #'   feature half-minima with a sample 20% quantile cap. Hemmati et al. (2024),
 #'   doi:10.1021/acs.jproteome.3c00771, use a whole-matrix quantile cap.
@@ -319,12 +320,12 @@ simple_impute_dm <- function(
         log_base <- .pb_impute_number(
             log_base,
             "log_base",
-            "greater than 1, or NULL for raw values"
+            "greater than 1, or NULL for values that are not log-transformed"
         )
         if (log_base <= 1) {
             stop(
                 "`log_base` must be one finite numeric value greater than 1, ",
-                "or NULL for raw values.",
+                "or NULL for values that are not log-transformed.",
                 call. = FALSE
             )
         }
@@ -414,7 +415,8 @@ simple_impute_dm <- function(
         stop(
             "`data_matrix` contains ",
             sum(nan_mask),
-            " NaN value(s); NaN is not treated as missing. First cell(s): ",
+            " NaN value(s); NaN is not treated as missing. First ",
+            "feature/sample pair(s): ",
             .pb_impute_cell_labels(nan_mask, data_matrix),
             ".",
             call. = FALSE
@@ -425,7 +427,7 @@ simple_impute_dm <- function(
         stop(
             "`data_matrix` contains ",
             sum(infinite_mask),
-            " infinite value(s). First cell(s): ",
+            " infinite value(s). First feature/sample pair(s): ",
             .pb_impute_cell_labels(infinite_mask, data_matrix),
             ".",
             call. = FALSE
@@ -506,9 +508,9 @@ simple_impute_dm <- function(
                 )
             }
             stop(
-                "Raw-scale minima must be positive, but ",
+                "Minima on the original scale must be positive, but ",
                 location,
-                ". Declare `log_base` for log-scale values or check the ",
+                ". Set `log_base` for log-transformed values or check the ",
                 "input.",
                 call. = FALSE
             )

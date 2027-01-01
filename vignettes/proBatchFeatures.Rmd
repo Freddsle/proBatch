@@ -17,7 +17,7 @@ bibliography: "references.bib"
 csl: "nature-no-superscript.csl"
 package: proBatch
 vignette: >
-  %\VignetteIndexEntry{ProBatchFeatures: QFeatures-based pipelines with operation logging for proBatch}
+  %\VignetteIndexEntry{ProBatchFeatures: QFeatures-based pipelines with recorded processing steps for proBatch}
   %\VignetteEncoding{UTF-8}
   %\usepackage[utf8]{inputenc}
   %\VignetteEngine{knitr::rmarkdown}
@@ -46,7 +46,7 @@ options(tinytex.verbose = TRUE)
 `ProBatchFeatures` is an extension of `proBatch` based on `QFeatures`
 [@QFeatures], which extends its functionality by storing each processing stage
 (for example, raw data → log-transformation → normalization → batch effect
-correction → …) as a new `SummarizedExperiment` assay, and logging every step.
+correction → …) as a new `SummarizedExperiment` assay, and recording every step.
 It maintains full compatibility with `QFeatures` functions, and facilitates
 quick benchmarking of data preprocessing pipelines.
 
@@ -111,9 +111,9 @@ As an example, we will use the *E. coli* dataset described in the FedProt paper
 data("example_ecoli_data", package = "proBatch")
 ```
 
-The dataset consists of data from five centers that were measured
+The dataset consists of data from five labs that were measured
 and analyzed independently.
-For simplicity, data from all centers have been merged into a single dataset,
+For simplicity, data from all labs have been merged into a single dataset,
 and a subset containing 400 protein groups and their corresponding peptides
 is used in this example.
 
@@ -127,8 +127,8 @@ all_precursor_pg_match <- example_ecoli_data$all_precursor_pg_match
 
 Here, `all_precursors` and `all_protein_groups` hold the precursor and the MaxLFQ
 protein group abundance values reported by DIA-NN. `all_metadata` assigns each run
-to its center (`Lab`) and to its growth medium (`Condition`), glucose (`Glu`)
-or pyruvate (`Pyr`):
+to its lab (`Lab`) and to the carbon source of its growth medium
+(`Condition`), glucose (`Glu`) or pyruvate (`Pyr`):
 
 ```{r design_table}
 with(all_metadata, table(Lab, Condition))
@@ -166,12 +166,12 @@ To build the object from data in the long format, as in the main proBatch
 vignette, use `ProBatchFeatures_from_long()`.
 
 Next, we add the protein-level data as a second assay in the same
-`ProBatchFeatures` instance.
+`ProBatchFeatures` object.
 Internally, this is achieved by creating a `SummarizedExperiment` for
 the protein-level data and
 adding it to the existing object using `QFeatures` functionality.
-The same sample annotation should be used for the new assay to ensure
-correct column alignment:
+The same sample annotation should be used for the new assay so that
+the samples of both levels match:
 
 ```{r add-new-pbf-level}
 # Adding proteins as a new level and mapping them to precursors
@@ -192,7 +192,7 @@ pbf
 
 `pb_add_level()` links the two levels through the row annotation column
 `ProteinID`. If a precursor maps to multiple protein groups, `map_strategy`
-specifies how to resolve multimappers. Available options are `"first"`,
+specifies how to assign it. Available options are `"first"`,
 `"longest"`, and `"as_is"`. The first two strategies select a single protein
 group per precursor: `"first"` takes the first match in the mapping data
 frame, while `"longest"` prefers the match with the most semicolon-separated
@@ -213,15 +213,16 @@ pbf[["protein::raw"]] # one assay as a SummarizedExperiment
 
 With the data now loaded into a `ProBatchFeatures` object with peptide- and
 protein-level assays, we can demonstrate an example of a typical preprocessing
-workflow. This pipeline includes filtering low-quality features, applying a
-log2-transformation, median normalization, and batch effect correction.
+workflow. This pipeline includes filtering features with too many missing
+values, applying a log2-transformation, median normalization, and batch effect
+correction.
 
 
 ## Step 1 - filtering features with too many missing values
 
 Features detected in only a small subset of samples are unreliable and may
 obscure systematic effects in subsequent analyses. To examine the proportion of
-missing values across datasets, the `pb_nNA()` function is used:
+missing values in each assay, the `pb_nNA()` function is used:
 
 ```{r nNA_calc}
 # pb_nNA returns a DataFrame with counts of NAs per feature/sample
@@ -284,7 +285,7 @@ plot_NA_frequency(
 )
 ```
 
-Each laboratory contributed 23-24 runs. Besides the features observed in all
+Each lab contributed 23-24 runs. Besides the features observed in all
 runs, the precursor counts peak at 23-24 and at 94-95 runs, that is, at
 features observed in one lab or in four labs. Proteins are more complete:
 `r sum(na_counts[["protein::raw"]]$nNArows$nNA == 0)` of
@@ -333,7 +334,7 @@ on, `peptide::raw` and `protein::raw` hold the filtered data, and the
 operation log records the filtering.
 
 `plot_grouped_NA_heatmap()` shows, for each group of runs defined by
-`color_by`, the fraction of runs in which a feature is observed. Here we group
+`color_by`, the proportion of runs in which a feature is observed. Here we group
 the filtered assays by lab:
 
 ```{r plot_grouped_na_heatmap, fig.show='hold', fig.width=6, fig.height=3.4, fig.wide=TRUE}
@@ -352,15 +353,16 @@ still associated with the lab: some features are not observed at all in one
 or more labs (black cells).
 We perform normalization and batch effect correction to remove the
 systematic lab effects from the measured intensities, and the missing-value
-policies in Step 4 control how the correction handles the incomplete features.
+options in Step 4 control how the correction handles features with missing
+values.
 
 ## Step 2 - log2-transformation
 
 Proteomics data are commonly log-transformed to stabilize variance for
 statistical analysis and data visualization.
 
-This and the following processing steps are applied and logged with
-`pb_transform()`. `pb_list_steps()` lists the registered steps:
+This and the following processing steps are applied and recorded with
+`pb_transform()`. `pb_list_steps()` lists the available steps:
 
 ```{r list_steps}
 registered_steps <- pb_list_steps(details = TRUE)[, c("name", "kind", "label")]
@@ -388,12 +390,12 @@ pbf <- pb_transform(
 
 pbf
 
-# a virtual target is recomputed when it is requested
+# an unstored assay is recomputed when it is requested
 pb_assay_matrix(pbf, assay = "protein::log2_on_raw")[1:3, 1:3]
 ```
 
 After log-transformation, the summary lists `peptide::log2_on_raw` and
-`protein::log2_on_raw` as "virtual targets". Log-transformation is a fast step,
+`protein::log2_on_raw` as "unstored assays". Log-transformation is a fast step,
 that is, cheap to recompute, so its result is recorded and recomputed on
 request instead of stored. Set `store_fast_steps = TRUE` or supply an explicit
 `final_name` to store it as an assay.
@@ -442,7 +444,7 @@ feature by feature.
 
 Next, we will perform a Principal Component Analysis (PCA) to get a
 high-level overview of the sample clustering. We expect to see a strong
-batch effect, where samples cluster by their center of origin ("Lab")
+batch effect, where samples cluster by their lab of origin ("Lab")
 rather than their biological condition ("Condition"). The two panels differ
 only in how missing values are handled (`fill_the_missing`):
 
@@ -454,8 +456,8 @@ pca1 <- plot_PCA(
     color_scheme = color_scheme,
     color_by = "Lab",
     shape_by = "Condition",
-    fill_the_missing = NULL, # remove incomplete feature rows for this plot
-    plot_title = "Incomplete rows removed",
+    fill_the_missing = NULL, # remove features with missing values for this plot
+    plot_title = "Features without missing values",
     base_size = 11, point_size = 3, point_alpha = 0.5
 )
 
@@ -521,16 +523,16 @@ remain.
 We use two of the batch effect correction methods available in proBatch:
 `combat` (`ComBat` [@Johnson2006] from **sva**), and
 `limmaRBE` (`removeBatchEffect()` from **limma**
-[@Ritchie2015]). Both steps can be applied and logged with
+[@Ritchie2015]). Both steps can be applied and recorded with
 `pb_transform()`.
 
-Correction methods use the common missing-value policies `"error"`,
+Correction methods use the common missing-value options `"error"`,
 `"keep"`, `"drop_features"`, and `"fill"`. The default, `"error"`,
 stops when values are missing. `"keep"` passes missing values to a
-method that supports them, `"drop_features"` removes incomplete feature
-rows, and `"fill"` requires an explicit numeric `fill_value`. Here we
+method that supports them, `"drop_features"` removes features with
+missing values, and `"fill"` imputes the number given in `fill_value`. Here we
 choose `"keep"` for limma, so that it corrects all proteins, and
-`"drop_features"` for ComBat, so that it receives complete feature rows.
+`"drop_features"` for ComBat, so that it receives only complete features.
 
 Both methods share the arguments that describe the design: `batch_col` names
 the batch factor to remove, and `covariates_cols` names the biological factor
@@ -554,7 +556,7 @@ pbf <- pb_transform(
     params_list = list(c(
         correction_args,
         fill_the_missing = "keep",
-        details = TRUE # also report the design support of each protein
+        details = TRUE # also report if all effects can be estimated
     ))
 )
 
@@ -590,9 +592,10 @@ support <- pb_step_artifacts(
 table(full_rank = support$features$full_rank)
 ```
 
-The `r sum(!support$features$full_rank)` proteins without full rank are not
+The `r sum(!support$features$full_rank)` proteins with `full_rank = FALSE` are not
 observed at all in one or more labs (black cells in the grouped heatmap of
-Step 1). For these proteins, limma aligns the labs in which they are observed.
+Step 1), so not all lab effects can be estimated for them. For these proteins,
+limma removes the differences between the labs in which they are observed.
 
 We advise against imputing before the correction (see the main proBatch
 vignette), because imputed values would bias the estimated lab effects.
@@ -661,8 +664,8 @@ separates the conditions.
 
 proBatch also provides `plot_TSNE()` and `plot_UMAP()`, which take the
 arguments of `plot_PCA()`. In the plotting functions, `fill_the_missing` is
-different from the correction policy above: the default value `-1` fills
-missing values, while `NULL` removes incomplete feature rows. Supply
+different from the correction option above: the default value `-1` fills
+missing values, while `NULL` removes features with missing values. Supply
 `random_state` when reproducible UMAP coordinates are required:
 
 ```{r plot_umap_before_after, fig.height=2.90, fig.width=7, fig.wide=TRUE, eval=requireNamespace("umap", quietly=TRUE)}
@@ -692,8 +695,8 @@ each group.
 
 For multiple assays, `pbf_name = NULL` selects assays in object order,
 whereas an explicit vector preserves the requested order. Shared
-arguments are supplied normally, and `assay_args` is a named list keyed
-by selected assay for settings that differ between assays.
+arguments are supplied normally, and `assay_args` is a list with entries
+named by assay for settings that differ between assays.
 
 For all three assays, the t-SNE gives the same picture as the UMAP; it uses
 `perplexity` and `random_seed` instead of `n_neighbors` and `random_state`.
@@ -734,8 +737,8 @@ follows the conditions, and the labs are mixed within both branches.
 
 ### Principal Variance Component Analysis (PVCA)
 
-PVCA quantifies the contribution of known factors to the observed
-variance [@bushel2025pvca]. We compare the normalized, the ComBat-corrected,
+PVCA quantifies the proportion of the observed variance explained by
+known factors [@bushel2025pvca]. We compare the normalized, the ComBat-corrected,
 and the limma-corrected assays:
 
 ```{r plot_pvca_panels, fig.height=2, fig.show='hold', fig.width=5, fig.wide=TRUE, message=FALSE, warning=FALSE}
@@ -767,13 +770,12 @@ as fixed effects, `model = "fixed"` can be supplied. The `variance_threshold`
 argument controls whether small components are pooled and counted as `residual`.
 
 
-# Inspecting lineage and extracting results
+# Inspecting the processing history and extracting results
 
 Each call to `pb_transform()`, `pb_filterNA()`, or `pb_add_level()` creates a
 log entry that records the source assay, the applied operation, and the
 resulting assay name.
-Reviewing this log ensures that complex processing pipelines remain
-transparent and reproducible.
+This log shows how each assay was produced.
 
 ```{r show_operation_log}
 operation_log <- as.data.frame(get_operation_log(pbf))
@@ -787,9 +789,9 @@ example to label benchmark results:
 pb_pipeline_name(pbf, "protein::combat_on_medianNorm_on_log2_on_raw")
 ```
 
-The name lists the steps since the last level change, most recent first, and
-includes the in-place filter. `pb_assay_lineage()` returns the full history
-of an assay:
+The name lists the steps since the feature level last changed, most recent
+first, and includes the in-place filter. `pb_assay_lineage()` returns the full
+history of an assay:
 
 ```{r assay_lineage}
 lineage <- pb_assay_lineage(
@@ -800,7 +802,7 @@ lineage$root
 print(as.data.frame(lineage$operations[, c("step", "to")]), right = FALSE)
 ```
 
-The history starts with the level change that the name omits: `pb_add_level()`
+The history starts with the step that the name omits: `pb_add_level()`
 linked the supplied protein matrix to the precursors.
 
 ## Extracting data matrices from the `pbf` object
@@ -832,10 +834,10 @@ extracted_long[1:3, ]
 
 # Extending pipelines
 
-## Registering a custom step
+## Adding a custom step
 
-`pb_register_step()` adds a user-defined function to the registered steps, so
-that `pb_transform()` can run and log it. The function takes a data matrix and
+`pb_register_step()` adds a user-defined function to the available steps, so
+that `pb_transform()` can run and record it. The function takes a data matrix and
 returns the transformed one.
 For example, here, it aligns the upper quartiles of the runs:
 
@@ -858,10 +860,10 @@ print(tail(custom_log[, c("step", "from", "to")], 1), right = FALSE)
 A step can also use the sample annotation (see `?pb_register_step`) and return
 additional results, such as a fitted model (see `?pb_step_result`).
 
-## Materializing an already computed result
+## Storing an already computed result
 
 Normally, use `pb_transform()` so proBatch runs the registered step. If the
-result was already computed, wrap it in `pb_step_result()` and materialize it
+result was already computed, wrap it in `pb_step_result()` and store it
 without running the step again:
 
 ```{r materialize_external_result}
@@ -882,8 +884,8 @@ materialized_pbf <- pb_materialize_step_result(
 )
 ```
 
-proBatch validates and records the supplied result; the caller asserts that it
-was computed with the recorded step and parameters.
+proBatch validates and records the supplied result; you are responsible for
+stating the step and parameters with which it was computed.
 
 # Session info
 

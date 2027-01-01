@@ -692,7 +692,7 @@ test_that("ComBat keep passes NA to sva after a per-batch support check", {
         ),
         paste0(
             "2 feature(s) fall short: f2, f3. ",
-            "Alternative policies: \"drop_features\", \"fill\"."
+            "Other options: \"drop_features\", \"fill\"."
         ),
         fixed = TRUE
     )
@@ -1029,14 +1029,14 @@ test_that("limma details refuse globally unsupported models before native fittin
     }, .package = "proBatch")
     expect_error(correct_with_removeBatchEffect(input, annotation,
         format = "wide", covariates_cols = "condition", details = TRUE),
-        "joint design is non-estimable")
+        "design of covariates and batch is not of full rank")
     annotation$condition <- "constant"
     expect_error(correct_with_removeBatchEffect(input, annotation,
         format = "wide", covariates_cols = "condition", details = TRUE),
         "no term was removed")
     expect_error(correct_with_removeBatchEffect(input, annotation,
         format = "wide", details = TRUE, batch2 = annotation$MS_batch),
-        "Unsupported native arguments.*batch2")
+        "Unsupported limma arguments.*batch2")
     expect_identical(calls, 0L)
     expect_warning(correct_with_removeBatchEffect(input, annotation,
         format = "wide", covariates_cols = "condition"), "Dropping covariates")

@@ -3,7 +3,7 @@
 #' @description Creates a peptide faceted ggplot2 plot of the value in
 #' \code{measure_col} vs \code{order_col} (if `NULL`, x-axis is simply a sample
 #' name order). Additionally, the resulting plot can also be colored either by
-#' batch factor, by quality factor (e.g. imputed/non-imputed) and, if needed,
+#' batch factor, by a flag column (e.g. imputed/non-imputed) and, if needed,
 #' faceted by another batch factor, e.g. an instrument.
 #'  If the non-linear curve was fit, this can also be added to the plot, see
 #'  functions specific to each case below
@@ -14,13 +14,12 @@
 #' @param pbf_name Assay name used when `df_long` is a `ProBatchFeatures`
 #'   object (used by `plot_single_feature()` and
 #'   `plot_peptides_of_one_protein()`). If `NULL`, [pb_current_assay()] is used.
-#' @param feature_name name of the selected feature (e.g. peptide) for
-#' diagnostic profiling
+#' @param feature_name name of the selected feature (e.g. peptide) to plot
 #' @param geom whether to show the feature as points and/or connect by lines
 #' (accepted values are: 1. \code{point}, \code{line} and
 #' \code{c('point', 'line')})
 #' @param protein_name name of the protein as defined in \code{protein_col}
-#' @param irt_pattern substring used to identify iRT proteins in
+#' @param irt_pattern substring used to identify iRT peptides in
 #'   \code{protein_col}
 #' @param spike_ins name of feature(s), typically proteins that were spiked in
 #' for control
@@ -30,8 +29,8 @@
 #' @param ylimits range of y-axis to plot feature-level trends
 #' @param fit_df data frame output of \code{adjust_batch_trend_df} to be plotted
 #' with the line
-#' @param fit_value_col column in \code{fit_df} where the values for fitting
-#' trend are found
+#' @param fit_value_col column in \code{fit_df} with the fitted values (the
+#' curve)
 #'
 #' @return ggplot2 type plot of \code{measure_col} vs \code{order_col},
 #'   faceted by \code{feature_name} and (optionally) by \code{facet_col}
@@ -310,8 +309,8 @@ plot_single_feature <- function(
     )
     if (!is.null(qual_col) && !is.null(color_by_batch) && color_by_batch) {
         warning(
-            "coloring both inferred values and batches may lead to confusing
-            visualisation, consider plotting separately"
+            "coloring both imputed values and batches may lead to confusing ",
+            "visualisation, consider plotting separately"
         )
     }
 

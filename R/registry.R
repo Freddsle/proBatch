@@ -119,9 +119,9 @@
 
 .pb_step_provider_label <- function(package) {
     if (is.na(package)) {
-        return("<ordinary registration>")
+        return("outside a package")
     }
-    package
+    paste0("package '", package, "'")
 }
 
 .pb_expected_step_package <- function(package) {
@@ -147,7 +147,7 @@
         reasons <- c(
             reasons,
             paste0(
-                "provider namespace '",
+                "package '",
                 record$package,
                 "' is not loaded"
             )
@@ -178,33 +178,32 @@
         "' is unavailable: ",
         paste(reasons, collapse = "; "),
         ". ",
-        "Load the provider and make its requirements available, then register ",
-        "the provider again if needed.",
+        "Load the package that supplies the step and make the packages it ",
+        "requires available, then register the step again if needed.",
         call. = FALSE
     )
 }
 
-#' Register a provider-neutral transformation step
+#' Register a processing step
 #'
-#' Registers one canonical step and optional aliases for use by
-#' [pb_transform()], [pb_eval()], and [pb_apply_matrix_method()]. Registration
-#' records metadata only: it does not install, load, or probe a provider or any
-#' optional engine. Repeating an identical registration is a no-op. A different
-#' registration that collides with an existing canonical name or alias is
-#' rejected; refresh a provider with [pb_unregister_steps()]
-#' followed by registration.
+#' Registers one step and optional aliases for use by [pb_transform()],
+#' [pb_eval()], and [pb_apply_matrix_method()]. The step is only recorded:
+#' packages that it needs are not installed, loaded, or checked. Registering the
+#' same step again has no effect. A different step whose name or alias is
+#' already in use causes an error; to replace the steps of a package, remove
+#' them with [pb_unregister_steps()] first.
 #'
-#' @param name One non-missing, non-empty canonical step name. The names
+#' @param name One non-missing, non-empty main step name. The names
 #'   `"subset_features"` and `"subset_samples"` are reserved, also as aliases.
 #' @param fun Function implementing the step. It receives a numeric matrix as
 #'   its first argument and may declare a `sample_annotation` argument. It must
 #'   return a numeric matrix or a [pb_step_result()].
-#' @param package Optional provider package name. When omitted, the function
-#'   environment is used to infer a provider without loading a package.
-#'   Functions without a package namespace are ordinary user registrations.
+#' @param package Optional name of the package that supplies the step. When
+#'   omitted, it is taken from the function environment without loading a
+#'   package. Functions defined outside a package are recorded without one.
 #' @param kind One non-missing, non-empty step-kind label.
 #' @param requires Character vector naming packages required when the step is
-#'   invoked.
+#'   run.
 #' @param aliases Character vector of alternative names for `name`.
 #' @param label One non-missing, non-empty display label.
 #'
@@ -232,7 +231,7 @@ pb_register_step <- function(
     label <- .pb_registry_character_scalar(label, "label")
 
     if (name %in% aliases) {
-        stop("`aliases` must not contain the canonical `name`.", call. = FALSE)
+        stop("`aliases` must not contain `name`.", call. = FALSE)
     }
     if (any(c(name, aliases) %in% .pb_subset_steps)) {
         stop(
@@ -259,10 +258,11 @@ pb_register_step <- function(
             return(invisible(TRUE))
         }
         stop(
-            "Canonical step '",
+            "Step '",
             name,
             "' is already registered with different metadata or function. ",
-            "Unregister its provider before registering a replacement.",
+            "Use another name, or remove the steps of its package with ",
+            "`pb_unregister_steps()`.",
             call. = FALSE
         )
     }
@@ -270,11 +270,9 @@ pb_register_step <- function(
     if (exists(name, envir = .pb_step_aliases, inherits = FALSE)) {
         owner <- get(name, envir = .pb_step_aliases, inherits = FALSE)
         stop(
-            "Canonical step '",
+            "Step name '",
             name,
-            "' collides with alias '",
-            name,
-            "' owned by canonical step '",
+            "' is already an alias of step '",
             owner,
             "'.",
             call. = FALSE
@@ -286,9 +284,7 @@ pb_register_step <- function(
             stop(
                 "Alias '",
                 alias,
-                "' collides with canonical step '",
-                alias,
-                "'.",
+                "' is already the name of a registered step.",
                 call. = FALSE
             )
         }
@@ -297,7 +293,7 @@ pb_register_step <- function(
             stop(
                 "Alias '",
                 alias,
-                "' is already owned by canonical step '",
+                "' is already an alias of step '",
                 owner,
                 "'.",
                 call. = FALSE
@@ -312,39 +308,40 @@ pb_register_step <- function(
     invisible(TRUE)
 }
 
-#' Unregister transformation steps from one provider
+#' Unregister the processing steps of one package
 #'
-#' Removes all or selected canonical registrations owned by `package`, together
-#' with their aliases. Canonical names that are not registered are ignored.
-#' Registered aliases and canonical names not owned by `package` cause an error
-#' without changing the registry. Use canonical names to select steps.
+#' Removes all or selected steps that `package` registered, together with their
+#' aliases. Main names that are not registered are ignored. Select steps by
+#' their main names: a registered alias, or a main name that `package` did not
+#' register, causes an error, and no step is removed.
 #'
-#' @param package One non-missing, non-empty provider package name.
+#' @param package One non-missing, non-empty name of the package that supplies
+#'   the steps.
 #' @param steps Optional character vector of unique, non-missing, non-empty
-#'   canonical step names. `NULL` removes every registration owned by `package`;
+#'   main step names. `NULL` removes every step that `package` registered;
 #'   `character()` removes nothing.
 #'
-#' @return The removed canonical names in sorted order, invisibly. Returns
-#'   `character()` invisibly when no registrations are removed.
+#' @return The removed main names in sorted order, invisibly. Returns
+#'   `character()` invisibly when no steps are removed.
 #' @examples
 #' local({
-#'     provider <- "proBatchExampleProvider"
-#'     on.exit(pb_unregister_steps(provider), add = TRUE)
+#'     example_package <- "proBatchExamplePackage"
+#'     on.exit(pb_unregister_steps(example_package), add = TRUE)
 #'     pb_register_step(
 #'         "example_unregister_identity",
 #'         function(x) x,
-#'         package = provider,
+#'         package = example_package,
 #'         aliases = "example_unregister_no_change"
 #'     )
 #'     alias_registered <- pb_has_step("example_unregister_no_change")
 #'     removed <- pb_unregister_steps(
-#'         provider,
+#'         example_package,
 #'         steps = "example_unregister_identity"
 #'     )
 #'     c(
 #'         alias_registered = alias_registered,
 #'         alias_removed = !pb_has_step("example_unregister_no_change"),
-#'         canonical_removed = identical(
+#'         name_removed = identical(
 #'             removed,
 #'             "example_unregister_identity"
 #'         )
@@ -377,18 +374,18 @@ pb_unregister_steps <- function(package, steps = NULL) {
         )]
         if (length(alias_input)) {
             stop(
-                "`steps` must name canonical steps, not aliases: ",
+                "`steps` must contain main names, not aliases: ",
                 paste0("'", sort(alias_input), "'", collapse = ", "),
-                ". Use the canonical name for each step.",
+                ". Use the main name of each step.",
                 call. = FALSE
             )
         }
         foreign <- setdiff(intersect(steps, canonical_names), owned)
         if (length(foreign)) {
             stop(
-                "Canonical step(s) ",
+                "Step(s) ",
                 paste0("'", sort(foreign), "'", collapse = ", "),
-                " are not owned by provider '",
+                " were not registered by package '",
                 package,
                 "'.",
                 call. = FALSE
@@ -418,24 +415,22 @@ pb_unregister_steps <- function(package, steps = NULL) {
     invisible(remove_names)
 }
 
-#' List registered transformation steps
+#' List registered processing steps
 #'
-#' Returns canonical step names. Pattern matching considers canonical names,
-#' aliases, and display labels. Availability filtering reports current state
-#' without changing registrations.
+#' Returns the main step names. Pattern matching considers main names,
+#' aliases, and display labels.
 #'
-#' @param pattern Optional regular expression used to filter canonical names,
+#' @param pattern Optional regular expression used to filter main names,
 #'   aliases, and labels.
-#' @param details Logical scalar. If `FALSE`, return canonical names. If `TRUE`,
-#'   return an `S4Vectors::DataFrame` with provider metadata and
-#'   legacy inspection columns.
-#' @param available Optional logical scalar. Use `TRUE` for currently available
-#'   registrations, `FALSE` for unavailable registrations, or `NULL` for both.
+#' @param details Logical scalar. If `FALSE`, return main names. If `TRUE`,
+#'   return an `S4Vectors::DataFrame` that describes each step.
+#' @param available Optional logical scalar. Use `TRUE` for steps that can
+#'   currently be run, `FALSE` for steps that cannot, or `NULL` for both.
 #'
-#' @return A character vector of canonical names, or an
+#' @return A character vector of main names, or an
 #'   `S4Vectors::DataFrame` when `details = TRUE`. Detailed output contains
-#'   `step`, `pkg`, `env`, and `n_formals` for compatibility, plus `name`,
-#'   `package`, `kind`, `label`, `requires`, `aliases`, and `available`.
+#'   `name`, `package`, `kind`, `label`, `requires`, `aliases`, and
+#'   `available`, and the older columns `step`, `pkg`, `env`, and `n_formals`.
 #' @examples
 #' pb_list_steps()
 #' pb_list_steps(details = TRUE)
@@ -530,14 +525,14 @@ pb_list_steps <- function(pattern = NULL, details = FALSE, available = NULL) {
     )
 }
 
-#' Test whether a transformation step is registered or available
+#' Test whether a processing step is registered or available
 #'
-#' Canonical names and aliases resolve to the same registration.
+#' The main name and the aliases of a step give the same result.
 #'
-#' @param name One canonical step name or alias.
+#' @param name One main step name or alias.
 #' @param available Logical scalar. If `FALSE`, test registration only. If
-#'   `TRUE`, also require any recorded provider to be loaded and all declared
-#'   requirements to be available.
+#'   `TRUE`, also require that the package that supplies the step, if any, is
+#'   loaded and that all packages it needs are installed.
 #'
 #' @return A logical scalar.
 #' @examples
@@ -586,11 +581,11 @@ pb_has_step <- function(name, available = FALSE) {
         inferred_package <- .pb_infer_step_package(name)
         if (!is.null(package) && !identical(inferred_package, package)) {
             stop(
-                "Direct function comes from provider '",
+                "The supplied function comes from ",
                 .pb_step_provider_label(inferred_package),
-                "', not requested provider '",
-                package,
-                "'.",
+                ", not from ",
+                .pb_step_provider_label(package),
+                ".",
                 call. = FALSE
             )
         }
@@ -612,23 +607,23 @@ pb_has_step <- function(name, available = FALSE) {
     record <- .pb_lookup_step_record(name)
     if (is.null(record)) {
         provider_guidance <- if (is.null(package)) {
-            "Register it with `pb_register_step()` before invoking it."
+            "Register it with `pb_register_step()` before running it."
         } else if (is.na(package)) {
             paste0(
                 "Step '",
                 name,
-                "' recorded as an ordinary registration is not registered. ",
+                "', recorded without a package, is not registered. ",
                 "Register the same function with `pb_register_step()` before ",
-                "replay."
+                "recomputing the assay."
             )
         } else {
             paste0(
                 "Step '",
                 name,
-                "' recorded from provider '",
+                "' from package '",
                 package,
-                "' is not registered. Load that provider and register it ",
-                "with `pb_register_step()` before replay."
+                "' is not registered. Load that package and register the ",
+                "step with `pb_register_step()` before recomputing the assay."
             )
         }
         if (!is.null(package)) {
@@ -644,22 +639,17 @@ pb_has_step <- function(name, available = FALSE) {
     }
 
     if (!is.null(package) && !identical(record$package, package)) {
-        expected_provider <- if (is.na(package)) {
-            "an ordinary registration"
-        } else {
-            paste0("recorded provider '", package, "'")
-        }
         stop(
             "Step '",
             name,
-            "' resolves to canonical step '",
+            "' is registered as step '",
             record$name,
-            "' from provider '",
+            "' from ",
             .pb_step_provider_label(record$package),
-            "', not ",
-            expected_provider,
+            ", but was recorded from ",
+            .pb_step_provider_label(package),
             ". ",
-            "Load and register the recorded provider before replay.",
+            "Register the recorded step again before recomputing the assay.",
             call. = FALSE
         )
     }

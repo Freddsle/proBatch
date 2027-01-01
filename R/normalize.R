@@ -1,6 +1,6 @@
 #' Data normalization methods
 #'
-#' @description Normalization of raw (usually log-transformed) data.
+#' @description Normalization of (usually log-transformed) data.
 #' Normalization brings the samples to the same scale. Currently the following
 #' normalization functions are implemented:
 #' \enumerate{
@@ -18,7 +18,7 @@
 #' when `no_fit_imputed = TRUE` and `qual_col = NULL`.
 #'
 #' @inheritParams proBatch
-#' @param normalize_func global batch normalization method
+#' @param normalize_func sample normalization method, applied across all samples
 #' (`quantile` or `medianCentering`)
 #' @param log_base whether to log transform data matrix
 #' before normalization (e.g. `NULL`, `2` or `10`)
@@ -26,8 +26,8 @@
 #' @param sample_annotation optional data frame with sample-level metadata
 #'   used to support within-batch normalization for data frames or matrices.
 #' @param group_col character(1); column in `sample_annotation` (or `df_long`)
-#'   identifying batches/centers for within-batch normalization.
-#' @param inside_batch logical; when `TRUE`, perform median centering within
+#'   identifying batches/labs for within-batch normalization.
+#' @param inside_batch logical; when `TRUE`, perform median normalization within
 #'   each level of `group_col` after excluding rows that are entirely `NA`
 #'   within the corresponding subset.
 #'
@@ -36,8 +36,8 @@
 #'   method are stored in \code{preNorm_<measure_col>} (for example,
 #'   \code{preNorm_Intensity}) and normalized values are stored in
 #'   \code{measure_col}. When median normalization excludes flagged imputed
-#'   values, the saved pre-normalization column contains the masked values used
-#'   for fitting.
+#'   values, the saved pre-normalization column contains \code{NA} in their
+#'   place.
 #'
 #' @examples
 #' data(
@@ -48,7 +48,7 @@
 #' # Quantile normalization:
 #' quantile_normalized_matrix <- quantile_normalize_dm(example_proteome_matrix)
 #'
-#' # Median centering:
+#' # Median normalization:
 #' median_normalized_df <- normalize_sample_medians_df(example_proteome)
 #'
 #' # Transform the data in one go:
@@ -126,7 +126,7 @@ quantile_normalize_df <- function(
                 "imputed value flag column (qual_col) is not in the data frame!"
             )
         }
-        message("removing imputed values (requants) from the matrix")
+        message("removing imputed (requantified) values from the matrix")
         data_matrix <- long_to_matrix(
             df_long,
             feature_id_col = feature_id_col,
@@ -138,8 +138,8 @@ quantile_normalize_df <- function(
     } else {
         if (!is.null(qual_col) && (qual_col %in% names(df_long))) {
             warning(
-                "imputed value (requant) column is in the data, are you sure you
-                want to use imputed (requant) values in quantile inference?"
+                "imputed (requantified) values are flagged in the data, are ",
+                "you sure you want to use them to calculate quantiles?"
             )
         }
         data_matrix <- long_to_matrix(
@@ -353,7 +353,7 @@ normalize_sample_medians_df <- function(
                 "imputed value flag column (qual_col) is not in the data frame!"
             )
         }
-        message("removing imputed values (requants) from the matrix")
+        message("removing imputed (requantified) values from the matrix")
         df_processed <- df_processed %>%
             mutate(
                 !!sym(measure_col) := ifelse(
@@ -365,8 +365,8 @@ normalize_sample_medians_df <- function(
     } else {
         if (!is.null(qual_col) && (qual_col %in% names(df_processed))) {
             warning(
-                "imputed value (requant) column is in the data, are you sure you
-              want to use imputed (requant) values in sample median inference?"
+                "imputed (requantified) values are flagged in the data, are ",
+                "you sure you want to use them to calculate sample medians?"
             )
         }
     }
@@ -510,7 +510,7 @@ normalize_data_dm <- function(
         normalized_matrix <- normalize_sample_medians_dm(data_matrix)
     } else {
         stop(
-            "Only quantile and median centering normalization methods implemented"
+            "Only quantile and median normalization methods implemented"
         )
     }
 
@@ -567,7 +567,7 @@ normalize_data_df <- function(
         )
     } else {
         stop(
-            "Only quantile and median centering normalization methods implemented"
+            "Only quantile and median normalization methods implemented"
         )
     }
 

@@ -87,12 +87,12 @@ test_that("matrix adaptation validates input and structured output axes", {
 
     expect_error(
         pb_apply_matrix_method(bad, method, missing = "keep"),
-        "Input matrix feature axis contains blank identifiers"
+        "Input matrix rows must not contain whitespace-only identifiers"
     )
     expect_identical(calls, 0L)
     expect_error(
         pb_apply_matrix_method(input, method, missing = "keep"),
-        "Method output feature axis contains blank identifiers"
+        "Method output rows must not contain whitespace-only identifiers"
     )
     expect_identical(calls, 1L)
 })
@@ -116,7 +116,10 @@ test_that("long adaptation validates converted axes before invoking the method",
                 measure_col = "intensity",
                 missing = "keep"
             ),
-            paste0(axis, " axis contains blank identifiers")
+            paste(
+                c(feature = "rows", sample = "columns")[[axis]],
+                "must not contain whitespace-only identifiers"
+            )
         )
     }
     expect_identical(calls, 0L)
@@ -291,14 +294,14 @@ test_that("matrix adaptation owns its matrix and annotation arguments", {
             method,
             data_matrix = input
         ),
-        "adapter-owned argument.*data_matrix"
+        "sets these argument.*data_matrix"
     )
     expect_error(
         pb_apply_matrix_method(
             structure(list(), class = "ProBatchFeatures"),
             method
         ),
-        "must use `pb_transform\\(\\)`"
+        "must be transformed with `pb_transform\\(\\)`"
     )
 })
 

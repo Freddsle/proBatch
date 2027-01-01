@@ -1,15 +1,16 @@
-#' Diagnose observed support for an exact numeric design
+#' Check which contrasts of a design can be estimated for each feature
 #'
-#' Reports rank and estimability without fitting a response or changing the
-#' supplied model. Partial rank does not imply that every contrast is
-#' non-estimable. Support concerns the declared fixed design, not uncertainty,
-#' successful correction, or identifiability of a latent model.
+#' Reports rank and estimability from the observed values, without fitting a
+#' response or changing the supplied model. A design that is not of full rank
+#' can still allow some contrasts to be estimated. The result concerns the
+#' supplied fixed design, not uncertainty, successful correction, or
+#' identifiability of a latent model.
 #'
 #' @param design Finite sample-by-coefficient numeric matrix with unique IDs.
 #'   Rows are aligned to the sample columns of `observed` by identifier.
 #' @param observed Logical feature-by-sample matrix with unique IDs and no
 #'   missing values. `TRUE` means an observed measurement with positive fitting
-#'   weight. The caller owns construction of this mask.
+#'   weight. You have to build this matrix for your model.
 #' @param contrasts `NULL`, or a named list of finite numeric coefficient
 #'   vectors. Each vector is named by design columns; omitted weights are zero.
 #' @return A list containing `policy`, `tolerance`, `design_columns`, `global`
@@ -17,16 +18,17 @@
 #'   with `feature_id`, `n_observed`, `rank`, `full_rank`). `contrasts` is `NULL`
 #'   or a list of `global` named logical values and a `features` logical matrix
 #'   with features in rows and requested contrasts in columns.
-#' @details Policy `observed-design-qr-v2` applies QR rank and relative Euclidean
-#'   null-space estimability tests at `1e-7` after centering and scaling each
-#'   design separately. Centering requires a nonzero constant column;
-#'   `X_new = X %*% T` transforms contrasts to `t(T) %*% c`. Global diagnostics
-#'   use all samples; feature diagnostics use `TRUE` cells. Without observations,
-#'   rank is zero and only zero contrasts are estimable. Results describe the
-#'   supplied mask, including before imputation. Cancellation, underflow,
-#'   overflow and near-threshold decisions limit invariance; variation lost to
-#'   rounding cannot be recovered. Required contrast transformations outside
-#'   numerical range raise an error. A fitting engine's rank can differ.
+#' @details Rank and estimability are tested with a relative tolerance of
+#'   `1e-7`, after centering and scaling the design of all samples and that of
+#'   each feature separately; `policy` names this version of the test.
+#'   Centering requires a nonzero constant column, such as an intercept.
+#'   `global` uses all samples, `features` only the samples with an observed
+#'   value. Without observations, rank is zero and only zero contrasts are
+#'   estimable. Results describe `observed` as supplied, for example before
+#'   imputation. Values close to the tolerance, rounding, cancellation,
+#'   underflow, and overflow can change the result when the design is rescaled,
+#'   and a contrast outside the numerical range causes an error. A fitting
+#'   function such as limma can determine a different rank.
 #' @export
 #' @md
 #' @examples
@@ -39,7 +41,7 @@
 #' observed["no_E", c(3, 6)] <- FALSE
 #' observed["no_C", c(1, 4)] <- FALSE
 #' support <- pb_design_support(design, observed, list(D_C = c(D = 1)))
-#' support$features # Both incomplete features have deficient rank.
+#' support$features # Both features with missing values have deficient rank.
 #' support$contrasts$features # D-C remains estimable for no_E, but not no_C.
 pb_design_support <- function(design, observed, contrasts = NULL) {
     if (!is.matrix(observed) || !is.logical(observed) ||
@@ -515,7 +517,8 @@ validate_batch_design <- function(
 #' @param add_intercept logical; include intercept in the design matrix.
 #'
 #' @return A list with design diagnostics: \code{design_matrix_dim},
-#'   \code{rank}, \code{deficiency}, \code{kappa}, \code{aliased_terms},
+#'   \code{rank}, \code{deficiency} (number of coefficients that cannot be
+#'   estimated), \code{kappa} (condition number), \code{aliased_terms},
 #'   \code{flagged_covariates}, and \code{notes}. The object has class
 #'   \code{"pb_design_summary"}.
 #' @export
@@ -754,9 +757,12 @@ summarize_design <- function(
 #' @param sample_annotation data frame with sample annotations.
 #' @param batch_cols character vector with two or more batch variables.
 #'
-#' @return A list with adjacency matrix of nesting relations (parent -> child),
-#'   edge list, equivalent (bijective) partitions, topological ordering (if
-#'   acyclic), and suggestions. The object has class \code{"pb_nested_batches"}.
+#' @return A list with \code{adjacency}, a matrix that marks which batch
+#'   variable (column) is nested in which (row); \code{edges}, the same pairs as
+#'   a table; \code{equivalent}, variables that define identical groups;
+#'   \code{ordering}, all variables, each after those it is nested in
+#'   (\code{NULL} if there is no such order); and \code{suggestion}. The object
+#'   has class \code{"pb_nested_batches"}.
 #' @export
 #'
 #' @examples

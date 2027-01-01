@@ -1,15 +1,15 @@
 #' ProBatchFeatures: QFeatures subclass with operation log,
-#' levels/pipelines, and lazy storage
+#' levels/pipelines, and results computed when needed
 #'
 #' Assay naming convention:
 #'   "<level>::<pipeline>"  e.g., "peptide::raw", "protein::median_on_log"
 #' Pipelines are strings produced by get_chain(as_string=TRUE), e.g.,
 #' "combat_on_medianNorm_on_log".
 #'
-#' Ephemeral "fast" steps are computed but not stored by default
+#' "Fast" steps are computed but not stored by default
 #' (store_fast_steps = FALSE). Use pb_eval() to compute and return data after a
 #' step/pipeline without storing. Use pb_transform() to build pipelines and
-#' optionally materialize the final assay.
+#' optionally store the final assay.
 #'
 #' @slot chain character() ordered list of steps (e.g.,
 #'   c("log","medianNorm","combat")).
@@ -147,27 +147,27 @@ setValidity("ProBatchFeatures", function(object) {
     to_override %||% .pb_assay_name(new_level, new_pipeline)
 }
 
-#' Calculate the generated target name for one step
+#' Calculate the name of the assay that one step produces
 #'
 #' Uses the same one-step pipeline naming convention as [pb_transform()] and
 #' [pb_materialize_step_result()] when no explicit final name is supplied.
-#' The requested step is placed before the source pipeline using Core's
-#' pipeline token ordering, including the `raw` suffix for an unprocessed
-#' source. Aliases are used as supplied, without resolving a canonical name.
+#' The step is placed before the pipeline of the source assay, including the
+#' `raw` suffix for an unprocessed source. Aliases are used as supplied and
+#' are not replaced by the main step name.
 #'
 #' This function only calculates a name. It does not require an object or a
-#' registered step, inspect or modify the registry, or reserve a target name.
-#' Storage and collision checks still apply when the result is materialized.
+#' registered step, and it does not reserve the name. Whether the name is
+#' already in use is checked when the result is stored.
 #'
 #' @param from One non-missing, non-empty source assay name in
 #'   `<level>::<pipeline>` form, with both components non-empty.
-#' @param step One non-missing, non-empty character step identifier.
+#' @param step One non-missing, non-empty step name.
 #' @param new_level Optional non-missing, non-empty character level label.
 #'   `NULL` retains the source level. This corresponds to `level` in
 #'   [pb_transform()]. To use it with [pb_materialize_step_result()], pass the
 #'   calculated name as `final_name`.
 #'
-#' @return One character string containing the generated target name.
+#' @return One character string with the name of the resulting assay.
 #' @export
 #' @md
 #' @examples
@@ -380,12 +380,12 @@ ProBatchFeatures <- function(
     }
     colnames(data_matrix) <- .pb_validate_identifiers(
         colnames(data_matrix),
-        "`data_matrix` sample axis"
+        "`data_matrix` columns"
     )
     if (!is.null(rownames(data_matrix))) {
         rownames(data_matrix) <- .pb_validate_identifiers(
             rownames(data_matrix),
-            "`data_matrix` feature axis"
+            "`data_matrix` rows"
         )
     }
 
@@ -480,7 +480,8 @@ ProBatchFeatures <- function(
 #' @param feature_id_col Column containing feature identifiers in `df_long`.
 #' @param sample_id_col Column containing sample identifiers in `df_long`.
 #' @param measure_col Column with the measured intensity values.
-#' @param level Character label describing the biological level of the assay.
+#' @param level Character label for the feature level of the assay, such as
+#'   precursor, peptide, or protein.
 #' @param name Optional non-missing, non-empty pipeline or full assay name;
 #'   defaults to `<level>::raw` when missing.
 #' @return A `ProBatchFeatures` object constructed from the long-format input.
@@ -515,7 +516,7 @@ ProBatchFeatures_from_long <- function(
 
 #' Coerce a QFeatures object into ProBatchFeatures
 #'
-#' Wraps an existing \code{QFeatures} instance into the \code{ProBatchFeatures}
+#' Wraps an existing \code{QFeatures} object into the \code{ProBatchFeatures}
 #' subclass, initializing the operation log and optional assay renaming when a
 #' single assay is present.
 #'
@@ -790,9 +791,10 @@ get_operation_log <- function(object) {
     origins <- .pb_unique_log_edges(log, matches)
     if (length(origins) > 1L) {
         stop(
-            "Ambiguous operation-log lineage for result '",
+            "Contradictory processing history: different origins are ",
+            "recorded for assay '",
             assay,
-            "': multiple non-self origins are recorded.",
+            "'.",
             call. = FALSE
         )
     }
@@ -850,10 +852,10 @@ get_operation_log <- function(object) {
     )]
     if (!length(exact_rows)) {
         stop(
-            "Result target '",
+            "Assay '",
             to,
-            "' already exists or is reserved with a different parent ",
-            "or stable lineage origin.",
+            "' already exists (stored or unstored) with a different source ",
+            "assay, step, or parameters.",
             call. = FALSE
         )
     }
@@ -866,10 +868,10 @@ get_operation_log <- function(object) {
         ]
         if (length(self_rows)) {
             stop(
-                "Result target '",
+                "Unstored assay '",
                 to,
-                "' is virtual and includes additional in-place operations; ",
-                "it cannot be materialized from a one-step supplied result.",
+                "' includes additional in-place operations, so the result of ",
+                "a single step cannot be stored under its name.",
                 call. = FALSE
             )
         }
@@ -878,17 +880,17 @@ get_operation_log <- function(object) {
     payload <- .pb_assay_payload(object, assay_name = to, name = name)
     if (is.null(payload)) {
         stop(
-            "Result target '",
+            "Assay '",
             to,
-            "' is reserved but its existing data cannot be resolved.",
+            "' is recorded, but its data cannot be recomputed.",
             call. = FALSE
         )
     }
     if (!.pb_assay_data_identical(payload$matrix, data)) {
         stop(
-            "Result target '",
+            "Assay '",
             to,
-            "' already exists or is reserved with conflicting data.",
+            "' already exists (stored or unstored) with different data.",
             call. = FALSE
         )
     }
@@ -929,7 +931,8 @@ get_operation_log <- function(object) {
     while (nrow(log)) {
         if (node %in% visited) {
             stop(
-                "Cyclic operation-log lineage detected at assay '",
+                "Contradictory processing history: following the source ",
+                "assays leads back to assay '",
                 node,
                 "'.",
                 call. = FALSE
@@ -993,9 +996,9 @@ get_operation_log <- function(object) {
     later <- later[later > derived_at]
     if (length(later)) {
         stop(
-            "Virtual assay '",
+            "Unstored assay '",
             assay,
-            "' no longer matches its recorded lineage: stored assay '",
+            "' no longer matches its processing history: stored assay '",
             source,
             "' was changed in place by '",
             as.character(log$step[[later[[1L]]]]),
@@ -1039,32 +1042,33 @@ get_operation_log <- function(object) {
     list(replayed = replayed, removed = intersect(targets, removed))
 }
 
-#' Retrieve resolved operation-log lineage for one assay
+#' Retrieve the processing history of one assay
 #'
-#' Returns the selected assay's recorded operations in order from its lineage
-#' root to the assay, including level-changing operations such as those of
-#' [pb_add_level()] and [pb_aggregate_level()]. The traversal uses the same
-#' parent, duplicate-edge, and cycle rules as [get_chain()]. In-place
-#' operations are included after their node's parent operation, in log order,
-#' with identical stable edges included only once. An ancestor's in-place
-#' operation is included only if it was logged before the next assay of the
-#' lineage was derived from that ancestor; later ones never reached the
-#' selected assay's data. Subset records ([ProBatchFeatures-subset]) are
-#' omitted. Ambiguous parent origins or cyclic lineage cause an error.
+#' Returns the recorded operations that led to the selected assay, in order from
+#' the first assay of its history, including operations that change the feature
+#' level, such as [pb_add_level()] and [pb_aggregate_level()]. [get_chain()]
+#' follows the same rules. In-place operations are listed after the operation
+#' that created their assay, in the order in which they were recorded; identical
+#' records are listed only once. An in-place operation on a source assay is
+#' included only if it was recorded before the next assay was derived from that
+#' source; later ones never reached the selected assay's data. Subset records
+#' ([ProBatchFeatures-subset]) are omitted. A contradictory history, with
+#' different origins recorded for one assay or assays derived from each other,
+#' causes an error.
 #'
-#' This accessor reads metadata only. It does not replay transformations,
-#' require registered or available providers, or modify `object`. A recorded
-#' root need not still be stored in the object.
+#' This function reads only the recorded history. It does not recompute assays,
+#' need the packages that supplied the steps, or modify `object`. The first
+#' assay need not still be stored in the object.
 #'
 #' @param object A `ProBatchFeatures` object.
-#' @param assay One non-missing, non-empty character assay identifier. `NULL`
-#'   selects the current stored assay. Explicit names may identify stored
-#'   assays, virtual targets, or origins in the operation log. Unknown names
-#'   and a missing current assay cause an error.
+#' @param assay One non-missing, non-empty assay name. `NULL` selects the
+#'   current stored assay. Explicit names may refer to stored assays, unstored
+#'   assays, or source assays in the operation log. Unknown names and a missing
+#'   current assay cause an error.
 #'
-#' @return A list with `root`, the root assay identifier, and `operations`, an
+#' @return A list with `root`, the name of the first assay, and `operations`, an
 #'   `S4Vectors::DataFrame` with columns `step`, `fun`, `from`, `to`, `params`,
-#'   and `pkg`. Parameter lists and recorded identities are preserved;
+#'   and `pkg`. Names and parameter lists are returned as recorded;
 #'   timestamps and row names are omitted. An assay with no recorded operations
 #'   returns itself as `root` and a zero-row `operations` with the same columns.
 #' @export
@@ -1152,27 +1156,26 @@ pb_assay_lineage <- function(object, assay = NULL) {
     c(base_tokens, steps)
 }
 
-#' Retrieve operation chain as vector or single string
+#' Retrieve the processing steps as vector or single string
 #' "combat_on_mediannorm_on_log"
 #' @md
 #' @param object A `ProBatchFeatures` object.
-#' @param as_string logical(1). if `TRUE` returns the chain as a single string
+#' @param as_string logical(1). if `TRUE` returns the steps as a single string
 #'   of the form `"combat_on_mediannorm_on_log"`.
-#' @param assay Optional assay identifier. When supplied, derive that assay's
-#'   lineage from operation-log edges, as [pb_assay_lineage()] does. When
-#'   `NULL`, return the legacy global `chain` slot.
-#' @return Character vector or string describing the processing chain.
-#' @details Logged lineage is validated before a chain is returned. Ambiguous
-#'   or cyclic lineage causes an error, including when `assay = NULL`.
+#' @param assay Optional assay name. When supplied, return the steps of that
+#'   assay's processing history, as [pb_assay_lineage()] does. When `NULL`,
+#'   return the steps recorded for all assays together (the `chain` slot).
+#' @return Character vector or string with the processing steps.
+#' @details The recorded history is checked before the steps are returned. A
+#'   contradictory history causes an error, including when `assay = NULL`.
 #'
-#'   An assay's chain covers its complete lineage across levels, including
-#'   level-changing steps such as `add_level(protein)_byVar` from
-#'   [pb_add_level()] or `aggregate_ProteinID` from [pb_aggregate_level()].
-#'   It includes the assay's own in-place operations, but not subset records
-#'   ([ProBatchFeatures-subset]). An ancestor's in-place
-#'   operations are included only if they were logged before the next assay of
-#'   the lineage was derived from that ancestor, because later ones did not
-#'   change the assay's data.
+#'   The steps of an assay cover its complete history across levels, including
+#'   steps that change the feature level, such as `add_level(protein)_byVar`
+#'   from [pb_add_level()] or `aggregate_ProteinID` from [pb_aggregate_level()].
+#'   They include the assay's own in-place operations, but not subset records
+#'   ([ProBatchFeatures-subset]). In-place operations on a source assay are
+#'   included only if they were recorded before the next assay was derived from
+#'   that source, because later ones did not change the assay's data.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 get_chain <- function(object, as_string = FALSE, assay = NULL) {
@@ -1213,23 +1216,24 @@ get_chain <- function(object, as_string = FALSE, assay = NULL) {
     paste(rev(ch), collapse = "_on_")
 }
 
-#' Pretty pipeline name derived from the assay
+#' Pipeline name of an assay
 #' @md
 #' @param object ProBatchFeatures
 #' @param assay character(1) assay name; defaults to current assay
 #' @return character(1) pipeline string like
 #'   `"combat_on_medianNorm_on_log2_on_raw"` or `"raw"`
 #' @details The name covers the selected assay's level. It starts from the
-#'   pipeline of the assay created by the last level-changing operation, such
-#'   as [pb_add_level()] or [pb_aggregate_level()], or of the lineage root when
-#'   no operation changes level. Later steps follow, most recent first, joined
-#'   by `_on_`. In-place operations count as in [get_chain()]. For example, a
-#'   protein assay added from precursors as `protein::raw`, filtered in place,
-#'   then log-transformed, normalized, and corrected is named
-#'   `"combat_on_medianNorm_on_log2_on_filterNA_on_raw"`. Use [get_chain()] or
-#'   [pb_assay_lineage()] for the complete lineage across levels.
+#'   pipeline of the assay created by the last operation that changed the
+#'   feature level, such as [pb_add_level()] or [pb_aggregate_level()], or of
+#'   the first assay when none did. Later steps follow, most recent first,
+#'   joined by `_on_`. In-place operations count as in [get_chain()]. For
+#'   example, protein-level data added to precursor data as `protein::raw`,
+#'   filtered in place, then log-transformed, normalized, and corrected are
+#'   named `"combat_on_medianNorm_on_log2_on_filterNA_on_raw"`. Use
+#'   [get_chain()] or [pb_assay_lineage()] for the complete history across
+#'   levels.
 #'
-#'   The operation-log lineage must be unambiguous and acyclic.
+#'   A contradictory history causes an error.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 pb_pipeline_name <- function(object, assay = pb_current_assay(object)) {
@@ -1241,7 +1245,7 @@ pb_pipeline_name <- function(object, assay = pb_current_assay(object)) {
 #' Current (latest) assay name
 #' @md
 #' @param object A `ProBatchFeatures` object.
-#' @return character(1) assay identifier for the most recently stored assay
+#' @return character(1) name of the most recently stored assay
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 pb_current_assay <- function(object) {
@@ -1353,7 +1357,7 @@ pb_current_assay <- function(object) {
             return(
                 .pb_step_result_matrix_parts(
                     raw_result,
-                    paste0("Replayed step '", step, "'")
+                    paste0("Result of recomputed step '", step, "'")
                 )$data
             )
         }
@@ -1368,7 +1372,7 @@ pb_current_assay <- function(object) {
             return(
                 .pb_step_result_matrix_parts(
                     raw_result,
-                    paste0("Replayed step '", step, "'")
+                    paste0("Result of recomputed step '", step, "'")
                 )$data
             )
         }
@@ -1415,7 +1419,7 @@ pb_current_assay <- function(object) {
     raw_result <- do.call(fun_candidate, c(list(base_matrix), call_params))
     .pb_step_result_matrix_parts(
         raw_result,
-        paste0("Replayed step '", step, "'")
+        paste0("Result of recomputed step '", step, "'")
     )$data
 }
 
@@ -1431,7 +1435,12 @@ pb_current_assay <- function(object) {
     }
 
     if (assay %in% visited) {
-        stop("Detected cyclic dependency while resolving assay '", assay, "'.")
+        stop(
+            "Contradictory processing history: following the source assays ",
+            "leads back to assay '",
+            assay,
+            "'."
+        )
     }
 
     if (assay %in% names(object)) {
@@ -1455,9 +1464,9 @@ pb_current_assay <- function(object) {
     idx <- .pb_lineage_parent_edge(log, assay)
     if (!length(idx)) {
         stop(
-            "Unable to resolve virtual assay '",
+            "Unstored assay '",
             assay,
-            "' from self-referential operation-log entries.",
+            "' cannot be recomputed: no source assay is recorded for it.",
             call. = FALSE
         )
     }
@@ -1526,7 +1535,7 @@ pb_current_assay <- function(object) {
         stop(
             "The recorded subset of '",
             assay,
-            "' does not match its replayed data.",
+            "' does not match its recomputed data.",
             call. = FALSE
         )
     }
@@ -1614,7 +1623,7 @@ pb_current_assay <- function(object) {
                 cd <- .pb_coldata_for_assay(object, assay)
             } else {
                 stop(
-                    "Sample annotation is required to invoke this step.",
+                    "Sample annotation is required to run this step.",
                     call. = FALSE
                 )
             }
@@ -1685,27 +1694,28 @@ pb_current_assay <- function(object) {
 }
 
 
-#' Convenience accessor for stored or virtual assay matrices
+#' Extract the matrix of a stored or unstored assay
 #'
-#' Stored assays are read directly. A virtual target recorded in the operation
-#' log is replayed through its recorded canonical step and provider; replay
-#' fails with guidance if that provider is no longer registered or available.
-#' Replay also fails if the stored assay it starts from was changed in place
-#' or subset after the virtual target was derived from it, because the stored
-#' data no longer match the recorded lineage. Ambiguous or cyclic
-#' operation-log lineage also causes an error.
+#' Stored assays are read directly. An unstored assay is recomputed with its
+#' recorded steps; this fails with guidance if a step is no longer registered or
+#' available. It also fails if the stored assay from which the unstored assay
+#' was derived was later changed in place or subset, because the stored data no
+#' longer match the recorded history. A contradictory history also causes an
+#' error.
 #' @md
 #' @param object A `ProBatchFeatures` object.
-#' @param assay Assay identifier to extract; defaults to the current assay.
-#' @param name Assay entry to read from the underlying `SummarizedExperiment`.
+#' @param assay Assay name; defaults to the current assay.
+#' @param name Name of the matrix to read from the underlying
+#'   `SummarizedExperiment`.
 #' @param strict Logical; if `TRUE`, apply [pb_validate_matrix()] to the
-#'   extracted or replayed value without coercion. The default preserves
+#'   extracted or recomputed matrix without coercion. The default preserves
 #'   matrix-like storage and assays with unnamed features.
 #' @return Assay data with features in rows and samples in columns. In-memory
 #'   assays return a matrix; HDF5-backed assays may return a `DelayedMatrix`.
 #'   With `strict = TRUE`, returns a numeric matrix with nonempty dimensions
-#'   and unique, non-missing, nonblank identifiers on both axes. `NA` and
-#'   nonfinite values are allowed; a `DelayedMatrix` fails strict validation.
+#'   and unique row and column names that are not missing, empty, or only
+#'   whitespace. `NA` and nonfinite values are allowed; a `DelayedMatrix` fails
+#'   strict validation.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @export
 pb_assay_matrix <- function(
@@ -1780,8 +1790,8 @@ pb_as_long <- function(
 #' Get an assay matrix (wide)
 #' @md
 #' @param object A `ProBatchFeatures` object.
-#' @param assay Assay identifier to extract; defaults to the current assay.
-#' @param name Assay entry name inside the `SummarizedExperiment` to return.
+#' @param assay Assay name; defaults to the current assay.
+#' @param name Name of the matrix inside the `SummarizedExperiment` to return.
 #' @return Numeric matrix-like data corresponding to the requested assay.
 #'   HDF5-backed assays may return a `DelayedMatrix` without coercion.
 #' @example inst/examples/ProBatchFeatures-basic.R
@@ -1823,10 +1833,10 @@ pb_as_wide <- function(
                 ))
         if (!target_has_origin) {
             stop(
-                "A self operation-log edge requires an existing stored ",
-                "or virtual result target '",
+                "An in-place operation can be recorded only for a stored or ",
+                "unstored assay; '",
                 to,
-                "'.",
+                "' does not exist.",
                 call. = FALSE
             )
         }
@@ -1879,9 +1889,10 @@ pb_as_wide <- function(
                     return(object)
                 }
                 stop(
-                    "Operation-log result '",
+                    "Assay '",
                     to,
-                    "' already has a different non-self parent or stable origin.",
+                    "' is already recorded with a different source assay, ",
+                    "step, or parameters.",
                     call. = FALSE
                 )
             }
@@ -1896,11 +1907,13 @@ pb_as_wide <- function(
         ancestry <- .pb_lineage_from_log(object, from)$nodes
         if (to %in% ancestry) {
             stop(
-                "Adding operation-log edge '",
-                from,
-                "' -> '",
+                "Assay '",
                 to,
-                "' would create cyclic lineage.",
+                "' cannot be derived from '",
+                from,
+                "', which was itself derived from '",
+                to,
+                "'.",
                 call. = FALSE
             )
         }
@@ -1966,10 +1979,10 @@ pb_as_wide <- function(
     if (target_exists && identical(retry_status, "available")) {
         if (is.null(step) || is.null(fun)) {
             stop(
-                "Result target '",
+                "Assay '",
                 to,
-                "' already exists or is reserved; stable lineage origin ",
-                "is required to validate an exact retry.",
+                "' already exists (stored or unstored); its step and function ",
+                "are required to check for a repeated call.",
                 call. = FALSE
             )
         }
@@ -2236,46 +2249,45 @@ pb_as_wide <- function(
 #' @param steps character vector, e.g. c("log2","medianNorm","combat").
 #'   Use [pb_list_steps()] to list registered steps, including
 #'   `"imputeConstant"` and `"imputeMinimum"` (see [simple_impute_dm()]).
-#' @param funs Optional same-length vector or list of functions or registered
-#'   canonical names or aliases (default: `steps`). Registered aliases are
-#'   resolved to their canonical names for operation logging.
+#' @param funs Optional same-length vector or list of functions, or of main
+#'   names or aliases of registered steps (default: `steps`). Registered
+#'   aliases are recorded under the main name.
 #' @param params_list list of parameter lists (same length as steps)
 #' @param level Optional level label to assign to the generated assay(s).
 #' @param store_fast_steps Logical; if `FALSE`, intermediate steps listed in
 #'   `fast_steps` are computed but not stored. A final `log` or `log2` step is
-#'   also virtual unless `final_name` is supplied. Setting
-#'   `store_fast_steps = TRUE` materializes it; other final steps are
-#'   materialized regardless.
+#'   not stored either, unless `final_name` is supplied. Setting
+#'   `store_fast_steps = TRUE` stores it; other final steps are
+#'   always stored.
 #' @param fast_steps Steps treated as fast (default:
 #'   `c("log", "log2", "medianNorm")`).
 #' @param store_intermediate logical; if TRUE store every step
 #'   (overrides fast behavior)
-#' @param final_name Optional final assay name override in
-#'   `<level>::<pipeline>` form. It must differ from `from`. Stored assays and
-#'   virtual operation-log targets share one result namespace, so a conflicting
-#'   explicit name is rejected rather than disambiguated unless the request is
-#'   an exact idempotent retry. Supplying a name materializes the final result
-#'   even for an otherwise ephemeral log step.
+#' @param final_name Optional name of the final assay in
+#'   `<level>::<pipeline>` form. It must differ from `from`. A name that a
+#'   stored or unstored assay already uses causes an error, unless the call
+#'   repeats the one that created that assay. Supplying a name stores the final
+#'   result even for a log step.
 #' @param backend "memory","hdf5","auto"
 #' @param hdf5_path Optional file path used when `backend = "hdf5"`.
-#' @return ProBatchFeatures with the requested pipeline
-#'   added (as log and/or assay)
-#' @details Registered steps record their canonical name and provider package.
-#'   When a step returns [pb_step_result()] and its assay is materialized, the
-#'   result's artifacts are available through [pb_step_artifacts()]. Step
-#'   results must retain all samples in input order; an input-ordered feature
-#'   subset is allowed. A stored result keeps the `rowData` of the stored
-#'   assay its input is read or replayed from, for the retained features.
-#'   Before each step is invoked, its input must satisfy [pb_validate_matrix()],
-#'   including matrices passed from earlier steps. Unnamed or blank identifiers
-#'   and matrix-like inputs such as `DelayedMatrix` now cause an error before
-#'   the method runs. Missing and nonfinite values remain subject to the
-#'   method's own policies.
+#' @return ProBatchFeatures with the requested steps recorded and, if stored,
+#'   the resulting assay added
+#' @details Registered steps are recorded with their main name and package. When
+#'   a step returns [pb_step_result()] and its assay is stored, the additional
+#'   results are available through [pb_step_artifacts()]. Step results must
+#'   retain all samples in input order; an input-ordered feature subset is
+#'   allowed. A stored result keeps the `rowData` of the stored assay its input
+#'   is read or recomputed from, for the retained features. Before each step is
+#'   run, its input must satisfy [pb_validate_matrix()], including matrices
+#'   passed from earlier steps. Missing, empty, or whitespace-only row or column
+#'   names and matrix-like inputs such as `DelayedMatrix` now cause an error
+#'   before the method runs. How missing and nonfinite values are handled
+#'   depends on the method.
 #'
-#'   A virtual target cannot be retried or used as `from` once the stored
-#'   assay it is replayed from was changed in place or subset after the target
-#'   was derived; derive it again under a new name, for example from an assay
-#'   filtered with `inplace = FALSE`.
+#'   An unstored assay cannot be created again or used as `from` once the
+#'   stored assay it is recomputed from was changed in place or subset after
+#'   the unstored assay was derived; derive it again under a new name, for
+#'   example from an assay filtered with `inplace = FALSE`.
 #'
 #' @example inst/examples/ProBatchFeatures-basic.R
 #'
@@ -2370,49 +2382,46 @@ pb_transform <- function(
     object
 }
 
-#' Materialize an externally computed structured step result
+#' Store a step result that was computed outside proBatch
 #'
-#' Validates and stores a precomputed, matrix-valued [pb_step_result()] using
-#' the same axis, backend, assay, collision, operation-log, and lineage rules as
-#' [pb_transform()]. The registered step is resolved only for its identity; its
-#' function is never invoked by this API.
+#' Validates and stores a precomputed, matrix-valued [pb_step_result()] under
+#' the same rules for feature and sample names, storage, assay names, and
+#' processing history as [pb_transform()]. The registered step is used only for
+#' its name and package; its function is never run.
 #'
-#' Core validates the result structure, source-relative feature and sample
-#' axes, registered canonical identity and owner, target namespace, storage,
-#' artifacts, operation log, and lineage. The caller is responsible for
-#' asserting that `result` was actually computed by `step` with `params`.
-#' Artifact values are treated as opaque provider-neutral data.
+#' proBatch checks the structure of the result, the step, the name of the new
+#' assay, and the feature and sample names against the source assay. You are
+#' responsible for making sure that `result` was actually computed by `step`
+#' with `params`. The additional results are stored without checks.
 #'
-#' The result is always materialized. A matching one-step virtual target may
-#' become stored without replaying `step`; a virtual target with additional
-#' in-place operations is rejected, as is one whose stored source was changed
-#' in place or subset after the target was derived. A stored retry is
-#' idempotent only
-#' when its source, target, matrix, requested and canonical identities,
-#' registry owner, parameters, and artifacts are all identical. Any difference
-#' is a conflict.
+#' The result is always stored. An unstored assay that was derived by the same
+#' single step may become stored without being recomputed; an unstored assay
+#' with additional in-place operations is rejected, as is one whose stored
+#' source was changed in place or subset after it was derived. Repeating the
+#' call returns the object unchanged if the source assay, the matrix, the step
+#' and its package, the parameters, and the additional results are all
+#' identical. Any difference under the same assay name causes an error.
 #'
 #' The stored assay keeps the `rowData` of the stored assay that `from` is
-#' read or replayed from, for the retained features.
+#' read or recomputed from, for the retained features.
 #'
 #' @param object A `ProBatchFeatures` object.
-#' @param from Stored or virtual source assay identifier.
-#' @param step One currently registered canonical step name or alias. The
-#'   requested identifier is retained in the operation log while the canonical
-#'   name and registry owner are recorded separately.
+#' @param from Name of a stored or unstored source assay.
+#' @param step The main name or an alias of one registered step. The operation
+#'   log keeps the supplied name and also records the main name and the package.
 #' @param result A [pb_step_result()] containing a numeric feature-by-sample
-#'   matrix and a list of artifacts. It must retain every source sample in
-#'   source order and may retain an input-ordered feature subset. The matrix
+#'   matrix and a list of additional results. It must retain every source sample
+#'   in source order and may retain an input-ordered feature subset. The matrix
 #'   must satisfy [pb_validate_matrix()]; `NA` and nonfinite values are allowed
 #'   without filling, dropping, or otherwise repairing the supplied data.
 #' @param params A list recorded exactly as supplied in the operation log.
-#' @param final_name Optional target assay name in `<level>::<pipeline>` form.
-#'   `NULL` uses the one-step naming convention of [pb_transform()].
+#' @param final_name Optional name of the new assay in `<level>::<pipeline>`
+#'   form. `NULL` uses the one-step naming convention of [pb_transform()].
 #' @param backend Storage backend: `"auto"`, `"memory"`, or `"hdf5"`.
-#' @param hdf5_path Optional file path used with the HDF5 backend. The existing
-#'   optional-backend policy applies when HDF5 support is unavailable.
+#' @param hdf5_path Optional file path used with the HDF5 backend. Without the
+#'   HDF5Array package, the data are kept in memory.
 #'
-#' @return The updated `ProBatchFeatures` object with the result materialized.
+#' @return The updated `ProBatchFeatures` object with the result stored.
 #' @export
 #' @md
 #' @examples
@@ -2423,15 +2432,15 @@ pb_transform <- function(
 #'         dimnames = list(c("f1", "f2"), c("s1", "s2"))
 #'     )
 #'     pbf <- ProBatchFeatures(input, name = "raw")
-#'     provider <- "proBatchExampleProvider"
-#'     provider_step <- function(m, multiplier = 1) m * multiplier
-#'     on.exit(pb_unregister_steps(provider), add = TRUE)
+#'     example_package <- "proBatchExamplePackage"
+#'     example_step <- function(m, multiplier = 1) m * multiplier
+#'     on.exit(pb_unregister_steps(example_package), add = TRUE)
 #'     pb_register_step(
 #'         "example_precomputed",
-#'         provider_step,
-#'         package = provider
+#'         example_step,
+#'         package = example_package
 #'     )
-#'     computed <- provider_step(input, multiplier = 2)
+#'     computed <- example_step(input, multiplier = 2)
 #'     result <- pb_step_result(computed, list(converged = TRUE))
 #'     updated <- pb_materialize_step_result(
 #'         pbf,
@@ -2516,19 +2525,18 @@ pb_materialize_step_result <- function(
 #' @param object ProBatchFeatures
 #' @param from assay name (e.g., "peptide::raw")
 #' @param steps character vector, e.g. c("log2","medianNorm","combat")
-#' @param funs Optional same-length vector or list of functions or registered
-#'   canonical names or aliases (default: `steps`).
+#' @param funs Optional same-length vector or list of functions, or of main
+#'   names or aliases of registered steps (default: `steps`).
 #' @param params_list list of parameter lists (same length as steps)
 #' @return Numeric matrix (features x samples). If a step returns a
-#'   [pb_step_result()], only its validated `data` component is returned;
-#'   artifacts are not persisted by this non-storing API. Every step must
-#'   retain all samples in input order and may return an
-#'   input-ordered feature subset.
-#' @details Before each step is invoked, its input must satisfy
+#'   [pb_step_result()], only its validated `data` component is returned; the
+#'   additional results are not stored. Every step must retain all samples in
+#'   input order and may return an input-ordered feature subset.
+#' @details Before each step is run, its input must satisfy
 #'   [pb_validate_matrix()], including matrices returned by earlier steps.
-#'   Unnamed or blank identifiers and matrix-like inputs such as `DelayedMatrix`
-#'   now cause an error before the method runs. Missing and nonfinite values
-#'   remain subject to the method's own policies.
+#'   Missing, empty, or whitespace-only row or column names and matrix-like
+#'   inputs such as `DelayedMatrix` now cause an error before the method runs.
+#'   How missing and nonfinite values are handled depends on the method.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #'
 #' @export
@@ -2600,10 +2608,10 @@ pb_eval <- function(
 #' aggregated non-missing features per sample is kept in the `aggcounts`
 #' entry.
 #'
-#' The target `<new_level>::<new_pipeline>` shares the result namespace of
-#' stored assays and operation-log targets. An exact retry with identical
-#' data and lineage returns `object` unchanged; any other collision is an
-#' error, so choose a different `new_level` or `new_pipeline`.
+#' Repeating a call with identical data and settings returns `object`
+#' unchanged. If another stored or unstored assay already uses the name
+#' `<new_level>::<new_pipeline>`, the call stops with an error, so choose a
+#' different `new_level` or `new_pipeline`.
 #'
 #' @param object ProBatchFeatures
 #' @param from Name of a stored assay (e.g., "peptide::raw").
@@ -2614,7 +2622,7 @@ pb_eval <- function(
 #' @param new_level new level label (e.g., "protein")
 #' @param new_pipeline optional pipeline name (default carries over from 'from')
 #' @return ProBatchFeatures with an additional aggregated assay appended, or
-#'   `object` unchanged for an exact retry.
+#'   `object` unchanged for a repeated call.
 #' @example inst/examples/ProBatchFeatures-basic.R
 #' @md
 #' @export
@@ -2692,25 +2700,24 @@ pb_aggregate_level <- function(
 #' @param from assay name (e.g., "peptide::raw")
 #' @param new_matrix numeric matrix (features x samples)
 #' @param mapping_df Data frame mapping `from` IDs to `to` IDs. Required only
-#'   when source and target row identifiers are not identical one-to-one.
-#' @param from_id Source-ID column in `mapping_df` (for example,
-#'   `"Precursor.Id"`); required with `mapping_df`.
-#' @param to_id Target-ID column in `mapping_df` (for example,
-#'   `"Protein.Ids"`); required with `mapping_df`.
+#'   when the feature IDs of the two levels are not identical one-to-one.
+#' @param from_id Column in `mapping_df` with the IDs of the existing level (for
+#'   example, `"Precursor.Id"`); required with `mapping_df`.
+#' @param to_id Column in `mapping_df` with the IDs of the new level (for
+#'   example, `"Protein.Ids"`); required with `mapping_df`.
 #' @param map_strategy how to resolve multiple to-ids per from-id:
 #'   `"as_is"` (error if not one-to-one), `"first"` (take the first exact
-#'   target), or `"longest"` (prefer the exact target with the most
+#'   match), or `"longest"` (prefer the exact match with the most
 #'   semicolon-separated identifiers, then the longest string,
 #'   then its first occurrence).
 #' @param link_var rowData variable name to use for linking (e.g., "ProteinID")
 #' @param to_level e.g. "protein"
 #' @param to_pipeline Pipeline name of the new assay. Defaults to the pipeline
 #'   of `from`, with a message if that is not `"raw"`.
-#' @param name Optional final assay name override in
-#'   `<level>::<pipeline>` form. Stored assays and virtual operation-log
-#'   targets share one result namespace. A stored-assay collision is accepted
-#'   only for an exact idempotent retry with identical data, parent, mapping,
-#'   and stable lineage origin; virtual-target collisions are rejected.
+#' @param name Optional name of the new assay in `<level>::<pipeline>` form. A
+#'   name that a stored assay already uses is accepted only if the call repeats
+#'   the one that created that assay, with identical data, source assay, and
+#'   mapping. The name of an unstored assay causes an error.
 #' @param backend "memory","hdf5","auto"
 #' @param hdf5_path optional filepath for HDF5Array
 #' @return ProBatchFeatures with new assay and link added
@@ -2766,15 +2773,15 @@ pb_add_level <- function(
     }
     rownames(m) <- .pb_validate_identifiers(
         rownames(m),
-        "`new_matrix` feature axis"
+        "`new_matrix` rows"
     )
     colnames(m) <- .pb_validate_identifiers(
         colnames(m),
-        "`new_matrix` sample axis"
+        "`new_matrix` columns"
     )
     r_from <- .pb_validate_identifiers(
         rownames(assay(object[[from]], "intensity")),
-        paste0("Source assay '", from, "' feature axis")
+        paste0("Source assay '", from, "' rows")
     )
     r_to <- rownames(m)
     one_to_one <- identical(r_from, r_to)
@@ -2783,9 +2790,9 @@ pb_add_level <- function(
         any(as.character(object@oplog$to) == to)
     if (virtual_target) {
         stop(
-            "Result target '",
+            "Assay name '",
             to,
-            "' is reserved by the operation log and cannot be used for ",
+            "' is already used by an unstored assay and cannot be used for ",
             "an added level.",
             call. = FALSE
         )
@@ -2856,7 +2863,7 @@ pb_add_level <- function(
             stop(
                 "Mapping incomplete: ",
                 length(miss_from),
-                " parent IDs from '",
+                " feature IDs from '",
                 from,
                 "' have no mapping. Examples: ",
                 paste(head(miss_from, 10), collapse = ", ")
@@ -2885,7 +2892,9 @@ pb_add_level <- function(
             stop(
                 "Linking failed: ",
                 length(bad),
-                " parents have no exact match under map_strategy='",
+                " feature IDs from '",
+                from,
+                "' have no exact match under map_strategy='",
                 map_strategy,
                 "'. Examples: ",
                 paste(head(bad, 10), collapse = ", ")
@@ -2927,7 +2936,8 @@ pb_add_level <- function(
         message(
             "Assay '",
             to,
-            "' is an exact existing retry; skipping addition."
+            "' already exists with identical data and settings; ",
+            "nothing was added."
         )
         return(object)
     }
@@ -3017,7 +3027,8 @@ pb_add_level <- function(
         uniq <- unique(cands_raw)
         if (length(uniq) != 1L || !.has_child(uniq)) {
             stop(
-                "map_strategy='as_is' but multiple or zero targets for a parent feature."
+                "map_strategy='as_is' requires exactly one match per feature; ",
+                "a feature has none or several."
             )
         }
         return(uniq[[1]])
@@ -3123,12 +3134,12 @@ pb_add_level <- function(
 #' MultiAssayExperiment `subsetByColData()`, `subsetByColumn()`, and
 #' `subsetByRow()`.
 #'
-#' Each change to the features or samples of a stored assay is logged as a
-#' `"subset_features"` or `"subset_samples"` record with the kept identifiers
-#' in `params$retained`; selecting assays with `k` is not logged. These
+#' Each change to the features or samples of a stored assay is recorded as
+#' `"subset_features"` or `"subset_samples"` with the kept identifiers
+#' in `params$retained`; selecting assays with `k` is not recorded. These
 #' records are omitted by [get_chain()], [pb_pipeline_name()], and
-#' [pb_assay_lineage()]. Virtual (unstored) assays derived before a subset can
-#' no longer be replayed, so subset before transforming or store them first;
+#' [pb_assay_lineage()]. Unstored assays derived before a subset can
+#' no longer be recomputed, so subset before transforming or store them first;
 #' [pb_subset_samples()] checks for them.
 #'
 #' @param x A `ProBatchFeatures` object.
@@ -3211,9 +3222,8 @@ setMethod(
 
 #' Subset samples using `ProBatchFeatures` metadata.
 #'
-#' Resolve sample metadata from `colData(object)`, build a column mask, and
-#' delegate to the subclass-preserving `[` method so every
-#' assay is subset consistently.
+#' Keeps the samples that have the given values in one column of
+#' `colData(object)`, in every assay.
 #'
 #' @param object A `ProBatchFeatures` object.
 #' @param sample_id_col Character scalar naming the sample identifier column in
@@ -3221,7 +3231,7 @@ setMethod(
 #' @param subset_by Character scalar naming the metadata column used for
 #'   filtering. Defaults to `sample_id_col`.
 #' @param subset_values Values to retain from `subset_by`.
-#' @param force If `TRUE`, remove the virtual assays the subset would
+#' @param force If `TRUE`, remove the unstored assays the subset would
 #'   invalidate, and the assays derived from them, instead of failing; see
 #'   [pb_filterNA()]. Default: `FALSE`.
 #'
@@ -3335,7 +3345,7 @@ setMethod("show", "ProBatchFeatures", function(object) {
     }
     virtual <- setdiff(as.character(log$to), names(object))
     if (length(virtual)) {
-        cat("  Virtual targets: ", toString(virtual), "\n", sep = "")
+        cat("  Unstored assays: ", toString(virtual), "\n", sep = "")
     }
     cat("  Steps logged: ", nrow(log), " (see get_operation_log())\n", sep = "")
 })

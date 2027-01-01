@@ -630,7 +630,7 @@ test_that("minimum imputation errors describe the offending input", {
         impute(nan_input, scope = "feature"),
         paste0(
             "contains 2 NaN value\\(s\\); NaN is not treated as missing. ",
-            "First cell\\(s\\): f1/s2, f3/s4"
+            "First feature/sample pair\\(s\\): f1/s2, f3/s4"
         )
     )
     expect_error(
@@ -641,7 +641,7 @@ test_that("minimum imputation errors describe the offending input", {
     infinite_input["f2", "s3"] <- Inf
     expect_error(
         impute(infinite_input, scope = "feature"),
-        "contains 1 infinite value\\(s\\). First cell\\(s\\): f2/s3"
+        "contains 1 infinite value\\(s\\). First feature/sample pair\\(s\\): f2/s3"
     )
     expect_error(
         simple_impute_dm(infinite_input, value = 0),

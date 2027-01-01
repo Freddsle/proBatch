@@ -86,11 +86,11 @@ test_that("matrix conversion rejects duplicate axes", {
 
     expect_error(
         matrix_to_long(duplicate_features),
-        "feature axis contains duplicate identifiers"
+        "rows must not contain duplicate identifiers"
     )
     expect_error(
         matrix_to_long(duplicate_samples),
-        "sample axis contains duplicate identifiers"
+        "columns must not contain duplicate identifiers"
     )
 })
 

@@ -1,4 +1,4 @@
-#' Functions to log transform raw data before normalization and batch correction
+#' Functions to log transform data before normalization and batch correction
 #'
 #' @inheritParams proBatch
 #' @param log_base base of the logarithm for transformation
@@ -64,8 +64,8 @@ log_transform_df <- function(
 }
 
 
-#' "Unlog" transformation of the data to pre-log form (for
-#' quantification, forcing log-transform)
+#' Back-transformation of log intensities to the original scale (for
+#' quantification tools that log-transform the data themselves)
 #'
 #' @export
 #' @rdname transform_raw_data

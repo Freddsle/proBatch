@@ -319,7 +319,7 @@ test_that("missing-filter retries compare data, parameters, and parents", {
                 source_name,
                 data_target
             )),
-            "conflicting data",
+            "different data",
             fixed = TRUE
         )
 
@@ -343,7 +343,7 @@ test_that("missing-filter retries compare data, parameters, and parents", {
                 parameter_target,
                 params = cases[[kind]]$retry
             )),
-            "different parent or stable lineage origin",
+            "different source assay, step, or parameters",
             fixed = TRUE
         )
 
@@ -361,7 +361,7 @@ test_that("missing-filter retries compare data, parameters, and parents", {
                 alternate_name,
                 parent_target
             )),
-            "different parent or stable lineage origin",
+            "different source assay, step, or parameters",
             fixed = TRUE
         )
     }
@@ -871,7 +871,7 @@ test_that("in-place changes stop before replayed virtual assays go stale", {
         text <- conditionMessage(error)
         for (part in c(
             paste0("`", caller, "()` would change"),
-            "recorded lineage: 'peptide::log2_on_raw'.",
+            "processing history: 'peptide::log2_on_raw'.",
             "in-place operations before transforming",
             "`inplace = FALSE`",
             "store_fast_steps = TRUE",
@@ -908,8 +908,8 @@ test_that("force removes replayed virtual assays and assays derived from them", 
         ),
         paste0(
             "`pb_filterNA()` removed 'peptide::log2_on_raw', ",
-            "'peptide::medianNorm_on_log2_on_raw': virtual assays replayed ",
-            "from the changed assays and the assays derived from them."
+            "'peptide::medianNorm_on_log2_on_raw': unstored assays recomputed ",
+            "from the changed assays, and the assays derived from them."
         ),
         fixed = TRUE
     ))

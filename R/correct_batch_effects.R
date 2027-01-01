@@ -5,7 +5,7 @@
 #' to a comparable scale. The following methods are available:
 #' \enumerate{
 #'   \item \strong{Per-feature centering by median/mean}:
-#'     \code{\link{center_feature_batch}()} — unified API for long
+#'     \code{\link{center_feature_batch}()} — one function for long
 #'     (\code{"long"}) and wide (\code{"wide"}) data via \code{format}, and for
 #'     medians/means via \code{stat}.
 #'
@@ -13,13 +13,14 @@
 #'     \code{\link{correct_with_ComBat}()} adjusts for discrete batch effects
 #'     using parametric or non-parametric empirical Bayes (Johnson et al.,
 #'     2007). \code{fill_the_missing = "keep"} preserves input NA; see
-#'     \code{\link{correct_with_ComBat}()} for support limits.
+#'     \code{\link{correct_with_ComBat}()} for the number of values it needs.
 #'
-#'   \item \strong{Linear batch correction with limma}:
-#'     \code{\link{correct_with_removeBatchEffect}()} removes linear batch
-#'     effects via \code{limma::removeBatchEffect}. \strong{Missing data:} NA
-#'     values in the \emph{expression/intensity matrix} are allowed; the
-#'     \emph{design matrix} (batch/covariates) must be free of missing values.
+#'   \item \strong{Batch correction with a linear model (limma)}:
+#'     \code{\link{correct_with_removeBatchEffect}()} removes batch effects
+#'     estimated with a linear model via \code{limma::removeBatchEffect}.
+#'     \strong{Missing data:} NA values in the \emph{expression/intensity
+#'     matrix} are allowed; the \emph{design matrix} (batch/covariates) must be
+#'     free of missing values.
 #'
 #'   \item \strong{Continuous drift correction}:
 #'     \code{\link{adjust_batch_trend_df}()} fits and removes within-batch
@@ -44,16 +45,16 @@
 #' @param min_measurements Minimum number of samples per
 #'   batch required for fitting.
 #' @param par.prior Logical; use parametric prior (ComBat) or non-parametric.
-#' @param continuous_func Which function to use for the
-#'   continuous fit (currently only \code{"loess_regression"}); set \code{NULL}
-#'   if order-associated drift correction is not required.
+#' @param continuous_func Which function to use to correct signal drift
+#'   (currently only \code{"loess_regression"}); set \code{NULL} if drift
+#'   correction is not required.
 #' @param discrete_func Which function to use for discrete batch effects in the
 #'   wrapper: one of \code{"MedianCentering"}, \code{"MeanCentering"},
 #'   \code{"ComBat"}, or \code{"removeBatchEffect"}.
-#' @param fill_the_missing Missing-value policy applied \emph{before} discrete
+#' @param fill_the_missing Missing-value option applied \emph{before}
 #'   correction: \code{"error"} (default), \code{"keep"},
 #'   \code{"drop_features"}, or \code{"fill"}. \code{"keep"} passes NA to the
-#'   engine; see
+#'   selected correction method; see
 #'   \code{\link{correct_with_ComBat}()} for ComBat limits. For one release,
 #'   \code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
 #'   or \code{"REMOVE"} are translated with a deprecation warning. Explicit
@@ -149,7 +150,7 @@
 #' @name correct_batch_effects
 NULL
 
-#' @title Center features per-batch by median/mean (unified)
+#' @title Center features per-batch by median/mean
 #' @md
 #' @description Centers each feature *within each batch* to the global
 #' location (median/mean) of that feature. Works for long-data
@@ -166,7 +167,8 @@ NULL
 #' @param keep_all Passed to `subset_keep_cols()` for long
 #'   format, ignored for wide.
 #' @param no_fit_imputed If `TRUE` and `qual_col` is provided, imputed values
-#'   are masked during location estimation (original values remain unchanged).
+#'   are left out when medians or means are calculated (original values remain
+#'   unchanged).
 #' @param qual_col,qual_value Column and value that flag imputed entries.
 #'
 #' @return If `format = "long"`, a data.frame; if `format = "wide"`, a matrix.
@@ -418,8 +420,8 @@ center_feature_batch <- function(
     )
 }
 
-#' @title Adjust batch trend with custom (continuous) fit
-#' @description Adjust batch signal trend with the custom (continuous) fit.
+#' @title Correct signal drift within batches with a fitted curve
+#' @description Correct signal drift within batches with a fitted curve.
 #' Should be followed by discrete corrections, e.g.
 #' \code{center_feature_batch()} or \code{correct_with_ComBat()}. Available for
 #' both long format data frame (\code{adjust_batch_trend_df()}) and data matrix
@@ -661,7 +663,7 @@ adjust_batch_trend_df <- function(
 ##############################################################################
 # ComBat-based batch correction
 
-#' @title ComBat-based batch correction (unified)
+#' @title ComBat-based batch correction
 #' @description Adjusts for discrete batch effects using \code{ComBat}.
 #' Works for long-format data frames and wide matrices via \code{format}.
 #' Optionally accepts covariates through
@@ -673,23 +675,23 @@ adjust_batch_trend_df <- function(
 #' @param format One of \code{"long"} or \code{"wide"}.
 #' @param par.prior Logical; ComBat parametric prior (vs non-parametric).
 #' @param covariates_cols Optional character vector of
-#'   \code{sample_annotation} columns included in \code{mod} for ComBat
-#'   (biological or nuisance covariates).
-#' @param fill_the_missing Missing-value policy prior to ComBat:
+#'   \code{sample_annotation} columns included in \code{mod} for ComBat:
+#'   covariates whose effects should be kept, for example condition or sex.
+#' @param fill_the_missing Missing-value option prior to ComBat:
 #'   \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
 #'   \code{"fill"}. \code{"keep"} passes NA to \code{sva::ComBat()}.
 #'   Fitted features need at least two observations per batch, or one in
 #'   mean-only mode (\code{mean.only = TRUE}, automatic for single-sample batches).
 #'   Rows sva excludes for zero within-batch variance remain unchanged and
 #'   bypass this check; they are not batch-corrected.
-#' @note Counts do not establish model rank or positive residual variance.
-#'   Sparse fits may fail or return nonfinite values; the alternative
-#'   policies are \code{"drop_features"} and \code{"fill"}.
+#' @note Enough observations do not guarantee a fit.
+#'   Fits from few values may fail or return nonfinite values; the alternatives
+#'   are \code{"drop_features"} and \code{"fill"}.
 #' @param keep_all For long format, columns to retain (see
 #'   \code{subset_keep_cols()}).
 #' @param no_fit_imputed If \code{TRUE} and \code{qual_col}
-#'   provided, masked values are excluded when building the matrix (original
-#'   values still corrected).
+#'   provided, imputed values are treated as missing when building the matrix;
+#'   see \code{fill_the_missing}.
 #' @param fill_value Finite numeric scalar used only with
 #'   \code{fill_the_missing = "fill"}.
 #' @param ... Further arguments passed to \code{sva::ComBat()}, for example
@@ -810,41 +812,47 @@ correct_with_ComBat <- function(
 
 # ---- removeBatchEffect unified ------------------------------------------------
 
-#' @title Batch effect correction with limma::removeBatchEffect (unified)
-#' @description Removes batch-associated linear effects with
+#' @title Batch effect correction with limma::removeBatchEffect
+#' @description Removes batch effects estimated with a linear model, using
 #'   removeBatchEffect from limma.
 #' Works for long or wide via \code{format}. Use \code{covariates_cols} to keep
 #' biological effects in the design (not removed).
 #' @inheritParams correct_with_ComBat
 #' @inheritParams proBatch
 #' @param covariates_cols Optional \code{sample_annotation} columns for the
-#'   design matrix (biological or nuisance covariates).
-#' @param fill_the_missing Missing-value policy applied before modeling:
+#'   design matrix: covariates whose effects should be kept, for example
+#'   condition or sex.
+#' @param fill_the_missing Missing-value option applied before modeling:
 #'   \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
 #'   \code{"fill"}. With \code{"keep"}, NA values are passed unchanged to
 #'   \code{limma::removeBatchEffect()}. The design matrix (\code{batch_col} and
-#'   \code{covariates_cols}) must be NA-free for every policy.
-#' @param details Logical; return `list(data, support)` with exact-design
-#'   observed support from [pb_design_support()]. The default returns only data.
-#' @param support_contrasts Optional sparse named coefficient contrasts for
-#'   [pb_design_support()]; requires `details = TRUE`. Names identify the
-#'   protected model coefficients or sum-coded batch coefficients reported in
-#'   `support$design_columns`. For a factor `condition` with reference C,
-#'   `list(D_C = c(conditionD = 1))` requests D minus C.
+#'   \code{covariates_cols}) must be NA-free for every option.
+#' @param details Logical; return `list(data, support)`, where `support` is the
+#'   [pb_design_support()] report on which effects can be estimated for each
+#'   feature. The default returns only data.
+#' @param support_contrasts Optional named coefficient contrasts for
+#'   [pb_design_support()], with unlisted coefficients zero; requires
+#'   `details = TRUE`. Names identify the covariate coefficients or sum-coded
+#'   batch coefficients reported in `support$design_columns`. For a factor
+#'   `condition` with reference C, `list(D_C = c(conditionD = 1))` requests D
+#'   minus C.
 #' @param ... Further arguments passed to `limma::removeBatchEffect()`. Details
 #'   mode supports `method`, `ndups = 1`, `spacing`, `block`, `correlation`, and
 #'   finite nonnegative scalar or feature-by-sample matrix `weights`. Matrix
 #'   weights match the original matrix dimensions; any supplied dimnames must
-#'   match exactly. Other native arguments, including design overrides, are
+#'   match exactly. Other limma arguments, including design overrides, are
 #'   rejected in details mode.
-#' @details Details describe the effective correction input after missing-value
-#'   handling, excluding zero-weight cells. A globally rank-deficient protected
-#'   plus sum-coded batch design errors before fitting. Constant protected
-#'   covariates also error instead of being dropped in this mode. Per-feature deficiency
-#'   is informational and preserves native results and warnings without another
-#'   fit. Neither rank nor contrast estimability establishes correction quality.
-#'   To assess dependence on earlier imputation, call [pb_design_support()]
-#'   separately with an explicit design and the original observed mask.
+#' @details Details describe the data that are corrected, after missing-value
+#'   handling and without values of zero weight. With `details = TRUE`, the
+#'   function stops with an error before fitting if the design of covariates and
+#'   batch is not of full rank or if a covariate is constant; by default, limma
+#'   only warns about such a design, and a constant covariate is dropped.
+#'   Features whose own design is not of full rank are only reported; limma's
+#'   results and warnings stay the same, without another fit. Neither rank nor
+#'   contrast estimability establishes correction quality. To assess dependence
+#'   on earlier imputation, call [pb_design_support()] separately with an
+#'   explicit design and the TRUE/FALSE matrix of the values observed before
+#'   imputation.
 #'
 #'   In [pb_transform()], `limmaRBE` with `details = TRUE` stores this report
 #'   with the corrected assay; [pb_step_artifacts()] returns it as `support`.
@@ -977,7 +985,7 @@ correct_with_removeBatchEffect <- function(
 
 # ---- Orchestrator (unified) --------------------------------------------------
 
-#' @title Combine continuous and discrete corrections (unified)
+#' @title Combine continuous and discrete corrections
 #' @description Optional continuous drift removal + discrete adjustment
 #' via \code{"MedianCentering"}, \code{"MeanCentering"}, \code{"ComBat"}, or
 #' \code{"removeBatchEffect"}. Works for long or wide via \code{format}.
@@ -1024,7 +1032,7 @@ correct_batch_effects <- function(
         stop(
             "`details = TRUE` is not supported by correct_batch_effects() ",
             "or the loessLimmaRBE step. Use correct_with_removeBatchEffect() ",
-            "for a design-support report.",
+            "to see which effects can be estimated.",
             call. = FALSE
         )
     }
@@ -1259,7 +1267,7 @@ correct_batch_effects <- function(
     sample_annotation <- as.data.frame(sample_annotation)
     sample_ids <- .pb_validate_identifiers(
         sample_ids,
-        "`data_matrix` sample axis"
+        "`data_matrix` columns"
     )
 
     if (!is.null(sample_id_col)) {
@@ -1423,7 +1431,7 @@ correct_batch_effects <- function(
     old_measure_col <- .make_pre_col("preBatchCorr", measure_col)
     if (!(old_measure_col %in% names(df_long))) {
         stop(
-            "Corrected long data has no provenance column.",
+            "Corrected long data has no column with the values before correction.",
             call. = FALSE
         )
     }
@@ -1519,7 +1527,7 @@ correct_batch_effects <- function(
         paste0(
             "ComBat under fill_the_missing = \"keep\" needs at least %d ",
             "observed value(s) per feature in every batch; %d feature(s) ",
-            "fall short: %s%s. Alternative policies: \"drop_features\", ",
+            "fall short: %s%s. Other options: \"drop_features\", ",
             "\"fill\"."
         ),
         minimum,
@@ -1720,11 +1728,11 @@ run_ComBat_core <- function(
         if (length(native_args) && (is.null(names(native_args)) ||
                 anyNA(names(native_args)) || any(!nzchar(names(native_args))) ||
                 anyDuplicated(names(native_args)))) {
-            stop("Details mode requires uniquely named native arguments.", call. = FALSE)
+            stop("Details mode requires uniquely named limma arguments.", call. = FALSE)
         }
         unsupported <- setdiff(names(native_args), supported)
         if (length(unsupported)) {
-            stop("Unsupported native arguments in details mode: ",
+            stop("Unsupported limma arguments in details mode: ",
                 paste(unsupported, collapse = ", "), ".", call. = FALSE)
         }
         if (!is.null(native_args$ndups) &&
@@ -1788,7 +1796,7 @@ run_ComBat_core <- function(
                     sample_annotation[, covariates_cols, drop = FALSE]
                 )
                 if (details && anyNA(covariates)) {
-                    stop("Protected covariates must not contain NA.", call. = FALSE)
+                    stop("Covariates must not contain NA.", call. = FALSE)
                 }
                 covariates[] <- lapply(covariates, function(column_values) {
                     if (is.factor(column_values)) {
@@ -1807,7 +1815,7 @@ run_ComBat_core <- function(
                 )]
                 if (length(degenerate_cov)) {
                     if (details) {
-                        stop("Protected covariates must vary in details mode; no term was removed: ",
+                        stop("Covariates must vary in details mode; no term was removed: ",
                             paste(degenerate_cov, collapse = ", "), ".", call. = FALSE)
                     }
                     warning(
@@ -1856,7 +1864,7 @@ run_ComBat_core <- function(
                 }
                 support <- pb_design_support(design, observed, support_contrasts)
                 if (!support$global$full_rank) {
-                    stop("removeBatchEffect joint design is non-estimable: rank ",
+                    stop("The removeBatchEffect design of covariates and batch is not of full rank: rank ",
                         support$global$rank, " for ", support$global$n_columns,
                         " columns; no fit was performed.", call. = FALSE)
                 }

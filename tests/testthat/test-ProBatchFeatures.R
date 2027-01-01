@@ -90,7 +90,7 @@ test_that("strict assay extraction preserves missing and nonfinite values", {
     )
     expect_error(
         suppressMessages(pb_assay_matrix(legacy, strict = TRUE)),
-        "feature axis must be named"
+        "rows must be named"
     )
 
     for (strict in list(NULL, NA, logical(), c(TRUE, FALSE), 1, "TRUE")) {
@@ -198,7 +198,7 @@ test_that("strict assay extraction validates the matrix returned by replay", {
     )
     expect_error(
         suppressMessages(pb_assay_matrix(virtual, target, strict = TRUE)),
-        "feature axis must be named"
+        "rows must be named"
     )
     calls <- state$calls
     expect_error(
@@ -208,11 +208,11 @@ test_that("strict assay extraction validates the matrix returned by replay", {
             steps = step,
             backend = "memory"
         )),
-        "input feature axis must be named"
+        "input rows must be named"
     )
     expect_error(
         suppressMessages(pb_eval(virtual, from = target, steps = step)),
-        "input feature axis must be named"
+        "input rows must be named"
     )
     # Only the two replays ran, not the requested steps.
     expect_identical(state$calls, calls + 2L)
@@ -535,7 +535,7 @@ test_that("subsetting makes virtual targets replayed from it stale", {
     object <- make_subset_pbf(store_log2 = FALSE)
     virtual <- "feature::log2_on_raw"
     subset <- object[, 1:3]
-    stale <- "no longer matches its recorded lineage"
+    stale <- "no longer matches its processing history"
 
     expect_error(suppressMessages(pb_assay_matrix(subset, virtual)), stale)
     expect_error(
@@ -606,7 +606,7 @@ test_that("pb_subset_samples stops before replayed virtual assays go stale", {
     error <- expect_error(subset_a())
     for (part in c(
         "`pb_subset_samples()` would change",
-        "recorded lineage: 'feature::log2_on_raw'.",
+        "processing history: 'feature::log2_on_raw'.",
         "including stored assays 'feature::medianNorm_on_log2_on_raw'"
     )) {
         expect_match(conditionMessage(error), part, fixed = TRUE)
@@ -670,7 +670,7 @@ test_that("stored assay retries reject conflicting data", {
             funs = list(function(value) value + 1),
             final_name = target
         ),
-        "conflicting data"
+        "different data"
     )
 })
 
@@ -729,7 +729,7 @@ test_that("pb_add_level validates exact retries and target reservations", {
             to_level = "copy",
             name = target
         ),
-        "conflicting data"
+        "different data"
     )
     expect_error(
         pb_add_level(
@@ -739,7 +739,7 @@ test_that("pb_add_level validates exact retries and target reservations", {
             to_level = "different_level",
             name = target
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     reserved_target <- "copy::reserved"
@@ -760,7 +760,7 @@ test_that("pb_add_level validates exact retries and target reservations", {
             to_level = "copy",
             name = reserved_target
         ),
-        "reserved by the operation log"
+        "already used by an unstored assay"
     )
     expect_false(reserved_target %in% names(reserved))
 })
@@ -802,7 +802,7 @@ test_that("pb_add_level validates numeric data and both identifier axes", {
 
     unnamed_features <- input
     rownames(unnamed_features) <- NULL
-    expect_error(add_invalid(unnamed_features), "feature axis must be named")
+    expect_error(add_invalid(unnamed_features), "rows must be named")
 
     duplicate_features <- input
     rownames(duplicate_features)[[2L]] <- rownames(duplicate_features)[[1L]]
@@ -878,7 +878,7 @@ test_that("virtual targets reserve the stored assay namespace", {
             funs = list(function(value) value),
             final_name = target
         ),
-        "already exists or is reserved"
+        "already exists \\(stored or unstored\\)"
     )
     expect_false(target %in% names(logged))
 })
@@ -927,7 +927,7 @@ test_that("lineage identity includes package and permits self edges", {
                 proBatch:::.pb_add_log_entry,
                 utils::modifyList(edge, change)
             ),
-            "different non-self parent or stable origin"
+            "already recorded with a different source assay, step, or parameters"
         )
     }
     different_target <- proBatch:::.pb_add_log_entry(
@@ -993,7 +993,7 @@ test_that("lineage identity includes package and permits self edges", {
             params = list(),
             pkg = "proBatch"
         ),
-        "requires an existing stored or virtual result"
+        "can be recorded only for a stored or unstored assay"
     )
 })
 
@@ -1023,7 +1023,7 @@ test_that("lineage readers collapse repeated edges and reject ambiguous or cycli
             params = list(),
             pkg = "proBatch"
         ),
-        "cyclic lineage"
+        "'feature::raw' cannot be derived from 'feature::virtual'"
     )
 
     entry <- get_operation_log(logged)
@@ -1060,9 +1060,9 @@ test_that("lineage readers collapse repeated edges and reject ambiguous or cycli
             with_row(other_parent, order = 2:1),
             with_row(other_params)
         )) {
-            expect_error(read(ambiguous), "Ambiguous operation-log lineage")
+            expect_error(read(ambiguous), "history: different origins are recorded")
         }
-        expect_error(read(with_row(back_edge)), "Cyclic operation-log lineage")
+        expect_error(read(with_row(back_edge)), "history: .* leads back to")
     }
 })
 
@@ -1282,7 +1282,7 @@ local({
             to = "feature::raw",
             params = list(pNA = 0, inplace = TRUE)
         )
-        stale <- "no longer matches its recorded lineage"
+        stale <- "no longer matches its processing history"
         expect_identical(get_chain(changed, assay = virtual), "log2")
         expect_error(suppressMessages(pb_assay_matrix(changed, virtual)), stale)
         expect_error(
@@ -1459,7 +1459,7 @@ test_that("pb_transform and pb_eval reject unnamed stored features", {
             steps = "log2",
             store_fast_steps = TRUE
         ),
-        "feature axis must be named"
+        "rows must be named"
     )
     expect_error(
         pb_eval(
@@ -1467,7 +1467,7 @@ test_that("pb_transform and pb_eval reject unnamed stored features", {
             from = "feature::raw",
             steps = "log2"
         ),
-        "feature axis must be named"
+        "rows must be named"
     )
 })
 
@@ -1643,7 +1643,7 @@ test_that("pb_add_level: many-to-one linking (peptide -> protein) with map_strat
             to_id = "Protein.Ids",
             map_strategy = "first"
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
 
     al_first <- QFeatures::assayLink(p_first, "protein::raw")
@@ -1863,7 +1863,7 @@ test_that("show() prints one processing chain per stored assay", {
             "   peptide::raw: unprocessed",
             "   protein::raw: add_level(protein)_byVar",
             "   protein::log2_on_raw: add_level(protein)_byVar -> log2",
-            "  Virtual targets: peptide::log2_on_raw",
+            "  Unstored assays: peptide::log2_on_raw",
             "  Steps logged: 3 (see get_operation_log())"
         )
     )
@@ -2312,13 +2312,13 @@ test_that("provider aliases log canonical identity and replay strictly", {
     pb_unregister_steps(provider)
     expect_error(
         suppressMessages(pb_assay_matrix(transformed, provider_target)),
-        "recorded from provider 'testthat'.*not registered"
+        "from package 'testthat' is not registered"
     )
 
     register_fake_provider(alternate_provider)
     expect_error(
         suppressMessages(pb_assay_matrix(transformed, provider_target)),
-        "not recorded provider 'testthat'"
+        "was recorded from package 'testthat'"
     )
     pb_unregister_steps(alternate_provider)
 
@@ -2583,7 +2583,7 @@ test_that("pb_aggregate_level stores intensity summaries and checks targets", {
             fun = colSums,
             new_level = "proteinAgg"
         ),
-        "conflicting data\\. Use a different `new_level` or `new_pipeline`"
+        "different data\\. Use a different `new_level` or `new_pipeline`"
     )
 
     # The default protein target collides with a protein assay of the same
@@ -2608,8 +2608,8 @@ test_that("pb_aggregate_level stores intensity summaries and checks targets", {
             feature_var = "ProteinID"
         ),
         paste0(
-            "'protein::log2_on_raw' already exists or is reserved with a ",
-            "different parent or stable lineage origin\\. Use a different"
+            "'protein::log2_on_raw' already exists \\(stored or unstored\\) with ",
+            "a different source assay, step, or parameters\\. Use a different"
         )
     )
 
@@ -2629,7 +2629,7 @@ test_that("pb_aggregate_level stores intensity summaries and checks targets", {
             feature_var = "ProteinID",
             new_pipeline = "reserved"
         ),
-        "different parent or stable lineage origin"
+        "different source assay, step, or parameters"
     )
     expect_error(
         pb_aggregate_level(

@@ -48,8 +48,8 @@
 #' \code{sample_annotation} or not
 #'
 #' @return `df_long`. When `sample_annotation` is supplied and `merge = TRUE`,
-#'   it is inner-joined to `df_long` by the applicable annotation columns, so
-#'   only intersecting sample identifiers remain. When `merge = FALSE` or
+#'   it is merged with `df_long` by the applicable annotation columns, and
+#'   only samples present in both tables are kept. When `merge = FALSE` or
 #'   `sample_annotation = NULL`, `df_long` is returned without merging.
 #'
 #' @export
@@ -296,13 +296,13 @@ define_sample_order <- function(
                 if (!is.null(facet_col)) {
                     warning(sprintf(
                         "column %s is not found in sample annotation,
-                assuming that order in sample annotation corresponds to sample running order, specific for each instrument",
+                assuming that order in sample annotation corresponds to the run order, specific for each instrument",
                         order_col
                     ))
                 } else {
                     warning(sprintf(
                         "column %s is not defined in sample annotation,
-                assuming the order of sample IDs corresponds to running order",
+                assuming the order of sample IDs corresponds to the run order",
                         order_col
                     ))
                 }

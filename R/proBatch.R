@@ -4,10 +4,10 @@
 #' The proBatch package contains functions for analyzing and correcting batch
 #' effects (unwanted technical variation) from high-throughput experiments.
 #' Although the package has primarily been developed for mass spectrometry
-#' proteomics (DIA/SWATH), it has been designed be applicable to most omic data
-#' with minor adaptations. It addresses the following needs:
+#' proteomics (DIA/SWATH), it has been designed to be applicable to most omic
+#' data with minor adaptations. It addresses the following needs:
 #' \itemize{ \item prepare the data for analysis
-#' \item Visualize batch effects in sample-wide and feature-level;
+#' \item Visualize batch effects across all features and in individual features;
 #' \item Normalize and correct for batch effects.
 #' }
 #'
@@ -27,8 +27,8 @@
 #'   \code{help("example_proteome_matrix")})
 #' @param sample_annotation data frame with:
 #' \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-#'   \item biological covariates
-#'   \item technical covariates (batches etc) }.
+#'   \item biological factors
+#'   \item technical factors (batches etc) }.
 #'   See \code{help("example_sample_annotation")}
 #' @param sample_id_col name of the column in \code{sample_annotation} table,
 #' where the filenames (colnames of the \code{data_matrix} are found).
@@ -51,13 +51,13 @@
 #' @param facet_col column  in \code{sample_annotation} with a batch factor to
 #' separate plots into facets; usually 2nd to \code{batch_col}. Most meaningful
 #' for multi-instrument MS experiments (where each instrument has its own
-#' order-associated effects (see \code{order_col}) or simultaneous examination
+#' run-order effects (see \code{order_col}) or simultaneous examination
 #' of two batch factors (e.g. preparation day and measurement day). For
 #' single-instrument case should be set to `NULL`
 #' @param color_by_batch (logical) whether to color points and connecting lines
 #' by batch factor as defined by \code{batch_col}.
-#' @param peptide_annotation long format data frame with peptide ID and their
-#' corresponding protein and/or gene annotations. See
+#' @param peptide_annotation data frame with one row per feature (e.g.
+#' peptide) and its corresponding protein and/or gene annotations. See
 #' \code{help("example_peptide_annotation")}.
 #' @param color_scheme a named vector of colors to map to \code{batch_col},
 #' names corresponding to the levels of the factor. For continuous variables,
@@ -65,22 +65,23 @@
 #' @param color_list list, as returned by \code{sample_annotation_to_colors},
 #' where each item contains a color vector for each factor
 #' to be mapped to the color.
-#' @param factors_to_plot vector of technical and biological covariates to be
+#' @param factors_to_plot vector of technical and biological factors to be
 #' plotted in this diagnostic plot (assumed to be present in
 #' \code{sample_annotation})
 #' @param protein_col column where protein names are specified
-#' @param no_fit_imputed (logical) whether to use imputed
-#'   (requant) values, as flagged in
-#' \code{qual_col} by \code{qual_value} for data transformation
+#' @param no_fit_imputed (logical) whether to leave out imputed
+#'   (requantified) values, as flagged in
+#' \code{qual_col} by \code{qual_value}, when normalizing, fitting curves, or
+#' estimating batch effects
 #' @param qual_col column to color point by certain value denoted
-#' by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+#' by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 #' output data, which means argument value has to be set to \code{m_score}.
 #' @param qual_value value in \code{qual_col} to color. For OpenSWATH data,
-#' this argument value has to be set to \code{2} (this is an \code{m_score}
-#' value for imputed values (requant values).
-#' @param plot_title title of the plot (e.g., processing step + representation
-#'   level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))
-#' @param keep_all when transforming the data (normalize, correct) - acceptable
+#' this argument value has to be set to \code{2}, the \code{m_score} of imputed
+#' (requantified) values. In the example data, use \code{TRUE}.
+#' @param plot_title title of the plot (e.g., processing step + feature
+#'   level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))
+#' @param keep_all when processing the data (normalize, correct) - acceptable
 #' values: all/default/minimal (which set of columns be kept).
 #' @param theme ggplot theme, by default \code{classic}.
 #'   Can be easily overridden

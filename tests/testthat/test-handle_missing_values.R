@@ -285,7 +285,7 @@ test_that("legacy translation retains validation and deprecation warning order",
         pb_test_expect_warnings(
             expect_error(
                 .pb_normalize_missing_policy(legacy),
-                "legacy numeric.*finite"
+                "A numeric `missing` must be one finite"
             ),
             character()
         )
@@ -293,7 +293,7 @@ test_that("legacy translation retains validation and deprecation warning order",
     pb_test_expect_warnings(
         expect_error(
             .pb_normalize_missing_policy(0, fill_value = 1),
-            "legacy numeric"
+            "together with a numeric `missing`"
         ),
         character()
     )

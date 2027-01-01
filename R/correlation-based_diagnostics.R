@@ -1,6 +1,6 @@
 #' Visualise correlation matrix
 #'
-#' Plot correlation of selected  samples or peptides
+#' Plot correlation of selected samples, peptides, or proteins
 #' @description recommended for heatmap-type visualisation of correlation matrix
 #' with <100 items. With >50 samples and ~10 replicate pairs distribution plots
 #' may be more informative.
@@ -10,12 +10,11 @@
 #' @param cluster_rows logical; whether rows should be clustered.
 #' @param cluster_cols logical; whether columns should be clustered.
 #' @param heatmap_color vector of colors used in heatmap.
-#' @param annotation data frame with \code{peptide_annotation} for protein
-#' correlation heatmap or \code{sample_annotation} for
-#' sample correlation heatmap
-#' @param annotation_id_col \code{feature_id_col} for
-#'   protein correlation heatmap
-#' or \code{sample_id_col} for sample correlation heatmap
+#' @param annotation data frame describing the items in \code{corr_matrix}:
+#'   \code{sample_annotation} for samples, or a feature annotation, such as
+#'   \code{peptide_annotation}, for peptides or proteins
+#' @param annotation_id_col column in \code{annotation} with the row and
+#'   column names of \code{corr_matrix}
 #' @param ... parameters for the \code{\link[pheatmap]{pheatmap}} visualisation,
 #'  for details see examples and help to corresponding functions
 #'
@@ -188,7 +187,7 @@ plot_corr_matrix <- function(
 #' @param cluster_rows logical; whether rows should be clustered.
 #' @param cluster_cols logical; whether columns should be clustered.
 #' @param heatmap_color vector of colors used in heatmap.
-#' @param ... parameters for the corrplot visualisation
+#' @param ... further arguments passed to \code{\link[pheatmap]{pheatmap}}
 #'
 #' @return \code{pheatmap} object
 #'
@@ -233,7 +232,7 @@ plot_protein_corrplot <- function(
 
     if (is.null(peptide_annotation)) {
         stop(
-            "`peptide_annotation` must be provided for protein correlation plots."
+            "`peptide_annotation` must be provided for peptide correlation plots."
         )
     }
     if (!feature_id_col %in% names(peptide_annotation)) {
@@ -725,7 +724,7 @@ get_sample_corr_df <- function(
 
 
 #' Calculates correlation for all pairs of the samples in data matrix, labels
-#' as replicated/same_batch/unrelated in output columns (see "Value").
+#' as replicates, same batch, or other pairs in output columns (see "Value").
 #'
 #' @inheritParams proBatch
 #' @param data_matrix features (in rows) vs samples (in columns) matrix, with
@@ -741,8 +740,8 @@ get_sample_corr_df <- function(
 #' @param repeated_samples vector of sample IDs to evaluate, if \code{NULL},
 #' all samples are taken into account for plotting
 #' @param biospecimen_id_col column in \code{sample_annotation}
-#' that defines a unique bio ID, which is usually a combination
-#' of conditions or groups.
+#' with the ID of the biological sample; its technical replicates
+#' share this ID.
 #'  Tip: if such ID is absent, but can be defined from several columns, create
 #'  new \code{biospecimen_id} column
 #'
@@ -833,8 +832,8 @@ calculate_sample_corr_distr <- function(
 #' @rdname plot_sample_corr_distribution
 #' @title Create violin plot of sample correlation distribution
 #'
-#' @description Useful to visualize within batch vs within replicate
-#' vs non-related sample correlation
+#' @description Useful to visualize sample correlation within batches,
+#' between replicates, and for all other pairs
 #'
 #' @inheritParams proBatch
 #' @param data_matrix features (in rows) vs samples (in columns) matrix, with
@@ -1063,17 +1062,17 @@ get_peptide_corr_df <- function(
 }
 
 
-#' Calculate peptide correlation between and within peptides of one protein
+#' Calculate peptide correlation within and between proteins
 #'
 #' @inheritParams proBatch
 #' @param data_matrix features (in rows) vs samples (in columns) matrix, with
 #'   feature IDs in rownames and file/sample names as colnames, or a
 #'   `ProBatchFeatures` object. When `data_matrix` is a `ProBatchFeatures`
 #'   object, `pbf_name` is used (or the current assay when `pbf_name = NULL`).
-#' @param peptide_annotation long format data frame with peptide ID and their
-#'   corresponding protein and/or gene annotations. When `data_matrix` is a
-#'   matrix, this argument is required. When `data_matrix` is a
-#'   `ProBatchFeatures` object and `peptide_annotation` is not provided,
+#' @param peptide_annotation data frame with one row per feature (e.g.
+#'   peptide) and its corresponding protein and/or gene annotations. When
+#'   `data_matrix` is a matrix, this argument is required. When `data_matrix`
+#'   is a `ProBatchFeatures` object and `peptide_annotation` is not provided,
 #'   rowData from the selected assay is used.
 #' @param pbf_name Assay name used when `data_matrix` is a `ProBatchFeatures`
 #'   object. If `NULL`, [pb_current_assay()] is used.
@@ -1162,10 +1161,10 @@ calculate_peptide_corr_distr <- function(
 #'   feature IDs in rownames and file/sample names as colnames, or a
 #'   `ProBatchFeatures` object. When `data_matrix` is a `ProBatchFeatures`
 #'   object, `pbf_name` is used (or the current assay when `pbf_name = NULL`).
-#' @param peptide_annotation long format data frame with peptide ID and their
-#'   corresponding protein and/or gene annotations. When `data_matrix` is a
-#'   matrix, this argument is required. When `data_matrix` is a
-#'   `ProBatchFeatures` object and `peptide_annotation` is not provided,
+#' @param peptide_annotation data frame with one row per feature (e.g.
+#'   peptide) and its corresponding protein and/or gene annotations. When
+#'   `data_matrix` is a matrix, this argument is required. When `data_matrix`
+#'   is a `ProBatchFeatures` object and `peptide_annotation` is not provided,
 #'   rowData from the selected assay is used.
 #' @param pbf_name Assay name used when `data_matrix` is a `ProBatchFeatures`
 #'   object. If `NULL`, [pb_current_assay()] is used.

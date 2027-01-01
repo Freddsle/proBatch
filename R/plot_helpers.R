@@ -310,7 +310,7 @@
     }
     if (!is.list(assay_args) || is.data.frame(assay_args)) {
         stop(
-            "`assay_args` must be a named list keyed by selected assay.",
+            "`assay_args` must be a list with entries named by assay.",
             call. = FALSE
         )
     }
