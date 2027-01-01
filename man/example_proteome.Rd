@@ -2,11 +2,11 @@
 % Please edit documentation in R/data.R
 \name{example_proteome}
 \alias{example_proteome}
-\title{Example protein data in long format}
+\title{Example peptide data in long format}
 \format{
 A data frame with 85278 rows and 5 variables:
 \describe{
-  \item{peptide_group_label}{peptide ID, which is regular feature level.
+  \item{peptide_group_label}{peptide ID; the rows are at the peptide level.
   This column is mostly used as \code{feature_id_col}} used for merging with
   \code{"example_peptide_annotation"}
   \item{Intensity}{peptide group intensity in given sample.
@@ -17,8 +17,9 @@ A data frame with 85278 rows and 5 variables:
   used as \code{protein_col}}
   \item{FullRunName}{name of the file, in most functions used for
   \code{sample_id_col}}
-  \item{m_score}{logical column marking peptide-identification quality,
-  usable as \code{qual_col}}
+  \item{m_score}{logical; \code{TRUE} marks requantified (imputed) values,
+  which have the m_score 2 in OpenSWATH output. Usable as \code{qual_col}
+  with \code{qual_value = TRUE}}
 ...
 }
 }

@@ -46,7 +46,7 @@ pb_groupfilterNA(
 \item{...}{Additional parameters forwarded to the underlying
 \code{QFeatures} method where applicable.}
 
-\item{force}{If \code{TRUE}, remove the virtual assays an in-place change would
+\item{force}{If \code{TRUE}, remove the unstored assays an in-place change would
 invalidate, and the assays derived from them, instead of failing; see
 Details. Default: \code{FALSE}.}
 
@@ -58,13 +58,12 @@ Details. Default: \code{FALSE}.}
 \item{final_name}{Character (used by \code{pb_filterNA()} and
 \code{pb_groupfilterNA()}), name for the modified assay(s) if \code{inplace} is
 \code{FALSE}. An explicit value must provide one unique, non-missing, non-empty
-name per selected assay. A collision with a stored assay or virtual
-operation-log target is accepted only for an exact idempotent retry with
-identical data, parent assay, and stable lineage origin. Explicit names
-are never recycled or disambiguated. If \code{NULL} (default), the original
-name(s) receive suffix \verb{_filteredNA} or \verb{_groupfilteredNA}, respectively;
-generated collisions across the stored and virtual result namespace are
-disambiguated with numeric suffixes.}
+name per selected assay. A name that a stored or unstored assay already
+uses is accepted only if the call repeats the one that created that assay,
+with identical data, source assay, and settings. Explicit names
+are never recycled or changed. If \code{NULL} (default), the original
+name(s) receive suffix \verb{_filteredNA} or \verb{_groupfilteredNA}, respectively,
+and a number if that name is already in use.}
 
 \item{group_cols}{Character vector (used by \code{pb_groupfilterNA()} only)
 specifying sample-annotation column(s) that define the groups within which
@@ -96,9 +95,9 @@ with one such result per assay and a combined \code{nNA} \code{DataFrame}.
 \description{
 These wrappers delegate to the corresponding \code{QFeatures} generics while
 ensuring that the requested assays remain part of the \code{ProBatchFeatures}
-object. Only assays that are already materialised can be modified. If a
-transformation step was applied as a "fast" step (log, log2, etc.), consider
-re-running it with \code{store_fast_steps = TRUE}.
+object. Only stored assays can be modified. If a processing step was applied
+as a "fast" step (log, log2, etc.), consider re-running it with
+\code{store_fast_steps = TRUE}.
 }
 \details{
 For grouped filtering, features are retained if they meet the
@@ -107,12 +106,12 @@ missingness criteria in at least one group defined by \code{group_cols}. When
 feature did not pass the threshold are replaced with \code{NA}.
 
 With in-place \code{pb_filterNA()}, QFeatures preserves valid assay links and
-prunes their hits to the retained features. In-place \code{pb_groupfilterNA()}
+drops the links of removed features. In-place \code{pb_groupfilterNA()}
 replaces the assay directly and may remove affected links when feature
 rows change; QFeatures warns when this occurs. Use \code{inplace = FALSE} to
 keep existing links unchanged.
 
-Virtual (unstored) assays, such as the default \code{log2} step of
+Unstored assays, such as the result of the default \code{log2} step of
 \code{\link[=pb_transform]{pb_transform()}}, are recomputed from the stored assay they come from.
 Changing that assay in place would invalidate them, so the call stops
 with an error listing them. Run these helpers before transforming, filter

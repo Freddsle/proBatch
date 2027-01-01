@@ -2,7 +2,7 @@
 % Please edit documentation in R/ProBatchFeatures.R
 \name{pb_step_target_name}
 \alias{pb_step_target_name}
-\title{Calculate the generated target name for one step}
+\title{Calculate the name of the assay that one step produces}
 \usage{
 pb_step_target_name(from, step, new_level = NULL)
 }
@@ -10,7 +10,7 @@ pb_step_target_name(from, step, new_level = NULL)
 \item{from}{One non-missing, non-empty source assay name in
 \verb{<level>::<pipeline>} form, with both components non-empty.}
 
-\item{step}{One non-missing, non-empty character step identifier.}
+\item{step}{One non-missing, non-empty step name.}
 
 \item{new_level}{Optional non-missing, non-empty character level label.
 \code{NULL} retains the source level. This corresponds to \code{level} in
@@ -18,19 +18,19 @@ pb_step_target_name(from, step, new_level = NULL)
 calculated name as \code{final_name}.}
 }
 \value{
-One character string containing the generated target name.
+One character string with the name of the resulting assay.
 }
 \description{
 Uses the same one-step pipeline naming convention as \code{\link[=pb_transform]{pb_transform()}} and
 \code{\link[=pb_materialize_step_result]{pb_materialize_step_result()}} when no explicit final name is supplied.
-The requested step is placed before the source pipeline using Core's
-pipeline token ordering, including the \code{raw} suffix for an unprocessed
-source. Aliases are used as supplied, without resolving a canonical name.
+The step is placed before the pipeline of the source assay, including the
+\code{raw} suffix for an unprocessed source. Aliases are used as supplied and
+are not replaced by the main step name.
 }
 \details{
 This function only calculates a name. It does not require an object or a
-registered step, inspect or modify the registry, or reserve a target name.
-Storage and collision checks still apply when the result is materialized.
+registered step, and it does not reserve the name. Whether the name is
+already in use is checked when the result is stored.
 }
 \examples{
 pb_step_target_name("peptide::raw", "log2")

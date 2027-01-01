@@ -14,11 +14,11 @@ columns. Matrix-like objects and data frames are not coerced.}
 \code{data_matrix}, invisibly and unchanged. Invalid input causes an error.
 }
 \description{
-Requires a numeric matrix with at least one feature and one sample. Both
-axes must have unique, non-missing identifiers that are not empty or entirely
-whitespace. Identifiers are checked without trimming or replacing them.
+Requires a numeric matrix with at least one feature and one sample. Row and
+column names must be unique, non-missing, and not empty or entirely
+whitespace. They are checked without trimming or replacing them.
 Missing values (including \code{NA} and \code{NaN}) and infinite values are allowed;
-missing-value handling and finite-value requirements are separate policies.
+how they are handled is decided separately.
 }
 \examples{
 input <- matrix(

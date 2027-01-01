@@ -21,8 +21,8 @@ feature IDs in rownames and file/sample names as colnames. See
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -37,7 +37,7 @@ internally for consistency.}
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
 where the filenames (colnames of the \code{data_matrix} are found).}
 
-\item{step}{normalization step (e.g. \code{Raw} or \code{Normalized}.
+\item{step}{processing step (e.g. \code{Raw} or \code{Normalized}).
 Useful if consecutive steps are compared in plots. Note
   that in plots these are usually ordered alphabetically, so it's worth
   naming with numbers, e.g. \code{1_raw}, \code{2_quantile}}

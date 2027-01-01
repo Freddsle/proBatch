@@ -2,31 +2,29 @@
 % Please edit documentation in R/registry.R
 \name{pb_list_steps}
 \alias{pb_list_steps}
-\title{List registered transformation steps}
+\title{List registered processing steps}
 \usage{
 pb_list_steps(pattern = NULL, details = FALSE, available = NULL)
 }
 \arguments{
-\item{pattern}{Optional regular expression used to filter canonical names,
+\item{pattern}{Optional regular expression used to filter main names,
 aliases, and labels.}
 
-\item{details}{Logical scalar. If \code{FALSE}, return canonical names. If \code{TRUE},
-return an \code{S4Vectors::DataFrame} with provider metadata and
-legacy inspection columns.}
+\item{details}{Logical scalar. If \code{FALSE}, return main names. If \code{TRUE},
+return an \code{S4Vectors::DataFrame} that describes each step.}
 
-\item{available}{Optional logical scalar. Use \code{TRUE} for currently available
-registrations, \code{FALSE} for unavailable registrations, or \code{NULL} for both.}
+\item{available}{Optional logical scalar. Use \code{TRUE} for steps that can
+currently be run, \code{FALSE} for steps that cannot, or \code{NULL} for both.}
 }
 \value{
-A character vector of canonical names, or an
+A character vector of main names, or an
 \code{S4Vectors::DataFrame} when \code{details = TRUE}. Detailed output contains
-\code{step}, \code{pkg}, \code{env}, and \code{n_formals} for compatibility, plus \code{name},
-\code{package}, \code{kind}, \code{label}, \code{requires}, \code{aliases}, and \code{available}.
+\code{name}, \code{package}, \code{kind}, \code{label}, \code{requires}, \code{aliases}, and
+\code{available}, and the older columns \code{step}, \code{pkg}, \code{env}, and \code{n_formals}.
 }
 \description{
-Returns canonical step names. Pattern matching considers canonical names,
-aliases, and display labels. Availability filtering reports current state
-without changing registrations.
+Returns the main step names. Pattern matching considers main names,
+aliases, and display labels.
 }
 \examples{
 pb_list_steps()

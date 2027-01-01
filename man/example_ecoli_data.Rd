@@ -2,7 +2,7 @@
 % Please edit documentation in R/data.R
 \name{example_ecoli_data}
 \alias{example_ecoli_data}
-\title{Example multi-center DIA LFQ E. coli proteomics (DIA-NN)}
+\title{Example multi-lab DIA LFQ E. coli proteomics (DIA-NN)}
 \format{
 A named list with four elements:
 
@@ -27,14 +27,14 @@ A named list containing the combined metadata, quantification
   matrices, and precursor-to-protein mapping.
 }
 \description{
-An example dataset illustrating a typical multi-center DIA (data-independent
+An example dataset illustrating a typical multi-lab DIA (data-independent
 acquisition) proteomics study processed with DIA-NN. Subset of 400 protein
 groups and 1463 precursors from the PRIDE ID PXD053812. Study design summary:
-- Five independent centers.
-- Per center: 23 or 24 samples of E. coli grown in different
-  media (Pyruvate vs Glucose)
+- Five independent labs.
+- Per lab: 23 or 24 samples of E. coli grown on different
+  carbon sources (Pyruvate vs Glucose)
 The distributed object is a named list that contains the combined
-study-level tables derived from all centers (per-center sub-lists were
+study-level tables derived from all labs (per-lab sub-lists were
 removed to keep the package size below 5 MB).
 }
 \examples{

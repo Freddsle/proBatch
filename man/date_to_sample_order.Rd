@@ -16,8 +16,8 @@ date_to_sample_order(
 \arguments{
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{time_column}{name of the column(s) where run date & time are specified.
@@ -36,13 +36,14 @@ order based on time columns}
 measurements}
 }
 \value{
-sample annotation file with a new column \code{new_time_column} with
-  POSIX-formatted date & \code{new_order_col} used in some diagnostic plots
+sample annotation data frame with a new column
+  \code{new_time_column} with POSIX-formatted date &
+  \code{new_order_col} used in some diagnostic plots
   (e.g. \code{\link{plot_iRT}}, \code{\link{plot_sample_mean}})
 }
 \description{
 Converts date/time columns for sample_annotation to POSIXct format and
-calculates sample run rank in order column
+stores the run order in \code{new_order_col}
 }
 \examples{
 data("example_sample_annotation", package = "proBatch")

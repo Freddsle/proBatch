@@ -2,24 +2,24 @@
 % Please edit documentation in R/step_result.R
 \name{pb_step_result}
 \alias{pb_step_result}
-\title{Return transformed data with structured method artifacts}
+\title{Return transformed data with additional results}
 \usage{
 pb_step_result(data, artifacts = list())
 }
 \arguments{
 \item{data}{Transformed data produced by a method.}
 
-\item{artifacts}{A list of structured artifacts associated with \code{data}.}
+\item{artifacts}{A list of additional results that belong to \code{data}.}
 }
 \value{
 An object of class \code{pb_step_result} with \code{data} and
   \code{artifacts} components.
 }
 \description{
-Provider-neutral transformation methods can use this result type to return
-transformed data together with artifacts such as model fits, latent factors,
-or diagnostics. Matrix-oriented Core APIs validate the \code{data} component
-independently of the artifacts.
+Functions used as processing steps can return this result type to pass on
+transformed data together with additional results such as model fits, latent
+factors, or diagnostics. proBatch checks the \code{data} component
+independently of the additional results.
 }
 \examples{
 result <- pb_step_result(

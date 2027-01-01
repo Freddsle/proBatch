@@ -20,8 +20,8 @@ Unnamed \code{\link[base:match]{base::match()}} positions in \code{supplied}, in
 Invalid inputs or disallowed extras cause errors. No warnings are emitted.
 }
 \description{
-Return positions for aligning annotation rows or role values without
-converting them.
+Return positions for bringing annotation rows, or a column such as batch,
+into the required order without converting them.
 }
 \details{
 Both vectors must have unique, non-missing, non-empty identifiers, including
@@ -31,7 +31,7 @@ Empty vectors are allowed: empty \code{required} returns \code{integer(0)} when
 
 Whitespace, including whitespace-only identifiers, is literal. No trimming,
 sorting, renaming, or positional fallback occurs; vector names are ignored.
-Callers retain annotation conversion, fallback, and stricter admission rules.
+Convert annotation and apply fallbacks or stricter checks yourself if needed.
 }
 \examples{
 required <- c("s2", "s1")

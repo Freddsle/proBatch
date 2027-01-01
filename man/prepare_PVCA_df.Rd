@@ -4,7 +4,7 @@
 \alias{prepare_PVCA_df}
 \alias{prepare_PVCA_df.default}
 \alias{prepare_PVCA_df.ProBatchFeatures}
-\title{prepare the weights of Principal Variance Components}
+\title{prepare the proportions of variance explained (PVCA) for plotting}
 \usage{
 \method{prepare_PVCA_df}{default}(
   data_matrix,
@@ -40,8 +40,8 @@ feature IDs in rownames and file/sample names as colnames. See
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -53,20 +53,19 @@ corresponds to the row names.}
 where the filenames (colnames of the \code{data_matrix} are found).}
 
 \item{technical_factors}{vector \code{sample_annotation} column names that
-are technical covariates}
+are technical factors}
 
 \item{biological_factors}{vector \code{sample_annotation} column names, that
-are biologically meaningful covariates}
+are biologically meaningful factors}
 
-\item{fill_the_missing}{numeric value determining how  missing values
-should be substituted. If \code{NULL}, features with missing values are
-excluded.}
+\item{fill_the_missing}{numeric value that replaces missing values. If
+\code{NULL}, features with missing values are excluded.}
 
-\item{pca_threshold}{the percentile value of the minimum amount of the
-variabilities that the selected principal components need to explain}
+\item{pca_threshold}{minimum proportion (0-1) of the variance that the
+selected principal components explain together}
 
-\item{variance_threshold}{the percentile value of weight each of the
-covariates needs to explain (the rest will be lumped together)}
+\item{variance_threshold}{minimum proportion (0-1) of the variance that a
+factor has to explain to be listed separately (the rest are pooled)}
 
 \item{path_to_save_results}{optional directory where aggregated PVCA results
 are written as \code{PVCA_results_aggregated.csv}.}
@@ -78,10 +77,10 @@ components, with additive main effects by default.}
 
 \item{interactions}{For \code{model = "fixed"}, one logical value; \code{TRUE} adds
 all pairwise interactions after the main effects. Defaults to \code{FALSE}.
-This argument does not control the random backend's interactions;
+This argument does not control the interactions of \code{pvca};
 requesting \code{TRUE} with \code{model = "random"} is an error.}
 
-\item{term_order}{For the fixed model, an optional permutation of retained
+\item{term_order}{For \code{model = "fixed"}, an optional permutation of retained
 factor names controlling sequential sums of squares. \code{NULL} uses
 \code{technical_factors} followed by \code{biological_factors}. See \code{calculate_PVCA()}.}
 
@@ -91,13 +90,13 @@ factor names controlling sequential sums of squares. \code{NULL} uses
 is a \code{ProBatchFeatures}.}
 }
 \value{
-For matrix input, a plotting-ready data frame containing weights,
-labels, and factor categories. For \code{ProBatchFeatures} input, one selected
-assay returns that data frame and multiple assays return a named list of
-data frames.
+For matrix input, a plotting-ready data frame containing the
+proportions of variance explained (column \code{weights}), labels, and factor
+categories. For \code{ProBatchFeatures} input, one selected assay returns that
+data frame and multiple assays return a named list of data frames.
 }
 \description{
-prepare the weights of Principal Variance Components
+prepare the proportions of variance explained (PVCA) for plotting
 }
 \examples{
 data(

@@ -147,16 +147,15 @@ plot_with_fitting_curve(
 )
 }
 \arguments{
-\item{feature_name}{name of the selected feature (e.g. peptide) for
-diagnostic profiling}
+\item{feature_name}{name of the selected feature (e.g. peptide) to plot}
 
 \item{df_long}{data frame where each row is a single feature in a single
 sample, or a `ProBatchFeatures` object.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{pbf_name}{Assay name used when `df_long` is a `ProBatchFeatures`
@@ -180,12 +179,12 @@ corresponds to the row names.}
 \code{c('point', 'line')})}
 
 \item{qual_col}{column to color point by certain value denoted
-by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 output data, which means argument value has to be set to \code{m_score}.}
 
 \item{qual_value}{value in \code{qual_col} to color. For OpenSWATH data,
-this argument value has to be set to \code{2} (this is an \code{m_score}
-value for imputed values (requant values).}
+this argument value has to be set to \code{2}, the \code{m_score} of imputed
+(requantified) values. In the example data, use \code{TRUE}.}
 
 \item{batch_col}{column in \code{sample_annotation} that should be used for
 batch comparison (or other, non-batch factor to be mapped to color in plots).}
@@ -212,7 +211,7 @@ experiments without intrinsic order}
 \item{facet_col}{column  in \code{sample_annotation} with a batch factor to
 separate plots into facets; usually 2nd to \code{batch_col}. Most meaningful
 for multi-instrument MS experiments (where each instrument has its own
-order-associated effects (see \code{order_col}) or simultaneous examination
+run-order effects (see \code{order_col}) or simultaneous examination
 of two batch factors (e.g. preparation day and measurement day). For
 single-instrument case should be set to `NULL`}
 
@@ -226,8 +225,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme}{ggplot theme, by default \code{classic}.
 Can be easily overridden}
@@ -238,8 +237,8 @@ Can be easily overridden}
 
 \item{protein_name}{name of the protein as defined in \code{protein_col}}
 
-\item{peptide_annotation}{long format data frame with peptide ID and their
-corresponding protein and/or gene annotations. See
+\item{peptide_annotation}{data frame with one row per feature (e.g.
+peptide) and its corresponding protein and/or gene annotations. See
 \code{help("example_peptide_annotation")}.}
 
 \item{protein_col}{column where protein names are specified}
@@ -247,14 +246,14 @@ corresponding protein and/or gene annotations. See
 \item{spike_ins}{name of feature(s), typically proteins that were spiked in
 for control}
 
-\item{irt_pattern}{substring used to identify iRT proteins in
+\item{irt_pattern}{substring used to identify iRT peptides in
 \code{protein_col}}
 
 \item{fit_df}{data frame output of \code{adjust_batch_trend_df} to be plotted
 with the line}
 
-\item{fit_value_col}{column in \code{fit_df} where the values for fitting
-trend are found}
+\item{fit_value_col}{column in \code{fit_df} with the fitted values (the
+curve)}
 }
 \value{
 ggplot2 type plot of \code{measure_col} vs \code{order_col},
@@ -264,7 +263,7 @@ ggplot2 type plot of \code{measure_col} vs \code{order_col},
 Creates a peptide faceted ggplot2 plot of the value in
 \code{measure_col} vs \code{order_col} (if `NULL`, x-axis is simply a sample
 name order). Additionally, the resulting plot can also be colored either by
-batch factor, by quality factor (e.g. imputed/non-imputed) and, if needed,
+batch factor, by a flag column (e.g. imputed/non-imputed) and, if needed,
 faceted by another batch factor, e.g. an instrument.
  If the non-linear curve was fit, this can also be added to the plot, see
  functions specific to each case below

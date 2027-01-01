@@ -29,8 +29,8 @@ steps, e.g. raw, normalized, batch corrected data, as seen in column
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -46,23 +46,23 @@ column with expression/abundance/intensity; otherwise, it is used
 internally for consistency.}
 
 \item{biospecimen_id_col}{column in \code{sample_annotation}
-that defines a unique bio ID, which is usually a combination
-of conditions or groups.
+with the ID of the biological sample; its technical replicates
+share this ID.
  Tip: if such ID is absent, but can be defined from several columns, create
  new \code{biospecimen_id} column}
 
 \item{batch_col}{column in \code{sample_annotation} that should be used for
 batch comparison (or other, non-batch factor to be mapped to color in plots).}
 
-\item{unlog}{(logical) whether to reverse log
-transformation of the original data}
+\item{unlog}{(logical) whether to back-transform log intensities to the
+original scale}
 
 \item{log_base}{base of the logarithm for transformation}
 
 \item{offset}{small positive number to prevent 0 conversion to \code{-Inf}}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{filename}{path where the results are saved.
 If null the object is returned to the active window; otherwise, the object

@@ -2,22 +2,22 @@
 % Please edit documentation in R/step_result.R
 \name{pb_validate_step_result}
 \alias{pb_validate_step_result}
-\title{Validate an existing structured step result}
+\title{Validate the structure of a step result}
 \usage{
 pb_validate_step_result(value)
 }
 \arguments{
-\item{value}{An existing structured step result.}
+\item{value}{An existing \code{\link[=pb_step_result]{pb_step_result()}}.}
 }
 \value{
-\code{value} invisibly, unchanged, including all attributes. Invalid
-containers cause an error.
+\code{value} invisibly, unchanged, including all attributes. An invalid
+structure causes an error.
 }
 \description{
 Requires a list inheriting from \code{pb_step_result} (including subclasses),
 named exactly \code{c("data", "artifacts")} in that order, with list-valued
-\code{artifacts}. Data type, finite values, artifact portability and artifact
-schemas are outside this container-only validation.
+\code{artifacts}. The type and values of \code{data} and the content of \code{artifacts}
+are not checked.
 }
 \examples{
 result <- pb_step_result(data.frame(value = 1), list(converged = TRUE))

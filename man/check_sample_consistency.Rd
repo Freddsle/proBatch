@@ -17,8 +17,8 @@ check_sample_consistency(
 \arguments{
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
@@ -43,7 +43,7 @@ order. It is used for in initial assessment plots
 \item{facet_col}{column  in \code{sample_annotation} with a batch factor to
 separate plots into facets; usually 2nd to \code{batch_col}. Most meaningful
 for multi-instrument MS experiments (where each instrument has its own
-order-associated effects (see \code{order_col}) or simultaneous examination
+run-order effects (see \code{order_col}) or simultaneous examination
 of two batch factors (e.g. preparation day and measurement day). For
 single-instrument case should be set to `NULL`}
 
@@ -52,8 +52,8 @@ single-instrument case should be set to `NULL`}
 }
 \value{
 `df_long`. When `sample_annotation` is supplied and `merge = TRUE`,
-  it is inner-joined to `df_long` by the applicable annotation columns, so
-  only intersecting sample identifiers remain. When `merge = FALSE` or
+  it is merged with `df_long` by the applicable annotation columns, and
+  only samples present in both tables are kept. When `merge = FALSE` or
   `sample_annotation = NULL`, `df_long` is returned without merging.
 }
 \description{

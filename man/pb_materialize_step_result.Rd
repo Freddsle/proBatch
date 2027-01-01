@@ -2,7 +2,7 @@
 % Please edit documentation in R/ProBatchFeatures.R
 \name{pb_materialize_step_result}
 \alias{pb_materialize_step_result}
-\title{Materialize an externally computed structured step result}
+\title{Store a step result that was computed outside proBatch}
 \usage{
 pb_materialize_step_result(
   object,
@@ -18,55 +18,52 @@ pb_materialize_step_result(
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{from}{Stored or virtual source assay identifier.}
+\item{from}{Name of a stored or unstored source assay.}
 
-\item{step}{One currently registered canonical step name or alias. The
-requested identifier is retained in the operation log while the canonical
-name and registry owner are recorded separately.}
+\item{step}{The main name or an alias of one registered step. The operation
+log keeps the supplied name and also records the main name and the package.}
 
 \item{result}{A \code{\link[=pb_step_result]{pb_step_result()}} containing a numeric feature-by-sample
-matrix and a list of artifacts. It must retain every source sample in
-source order and may retain an input-ordered feature subset. The matrix
+matrix and a list of additional results. It must retain every source sample
+in source order and may retain an input-ordered feature subset. The matrix
 must satisfy \code{\link[=pb_validate_matrix]{pb_validate_matrix()}}; \code{NA} and nonfinite values are allowed
 without filling, dropping, or otherwise repairing the supplied data.}
 
 \item{params}{A list recorded exactly as supplied in the operation log.}
 
-\item{final_name}{Optional target assay name in \verb{<level>::<pipeline>} form.
-\code{NULL} uses the one-step naming convention of \code{\link[=pb_transform]{pb_transform()}}.}
+\item{final_name}{Optional name of the new assay in \verb{<level>::<pipeline>}
+form. \code{NULL} uses the one-step naming convention of \code{\link[=pb_transform]{pb_transform()}}.}
 
 \item{backend}{Storage backend: \code{"auto"}, \code{"memory"}, or \code{"hdf5"}.}
 
-\item{hdf5_path}{Optional file path used with the HDF5 backend. The existing
-optional-backend policy applies when HDF5 support is unavailable.}
+\item{hdf5_path}{Optional file path used with the HDF5 backend. Without the
+HDF5Array package, the data are kept in memory.}
 }
 \value{
-The updated \code{ProBatchFeatures} object with the result materialized.
+The updated \code{ProBatchFeatures} object with the result stored.
 }
 \description{
-Validates and stores a precomputed, matrix-valued \code{\link[=pb_step_result]{pb_step_result()}} using
-the same axis, backend, assay, collision, operation-log, and lineage rules as
-\code{\link[=pb_transform]{pb_transform()}}. The registered step is resolved only for its identity; its
-function is never invoked by this API.
+Validates and stores a precomputed, matrix-valued \code{\link[=pb_step_result]{pb_step_result()}} under
+the same rules for feature and sample names, storage, assay names, and
+processing history as \code{\link[=pb_transform]{pb_transform()}}. The registered step is used only for
+its name and package; its function is never run.
 }
 \details{
-Core validates the result structure, source-relative feature and sample
-axes, registered canonical identity and owner, target namespace, storage,
-artifacts, operation log, and lineage. The caller is responsible for
-asserting that \code{result} was actually computed by \code{step} with \code{params}.
-Artifact values are treated as opaque provider-neutral data.
+proBatch checks the structure of the result, the step, the name of the new
+assay, and the feature and sample names against the source assay. You are
+responsible for making sure that \code{result} was actually computed by \code{step}
+with \code{params}. The additional results are stored without checks.
 
-The result is always materialized. A matching one-step virtual target may
-become stored without replaying \code{step}; a virtual target with additional
-in-place operations is rejected, as is one whose stored source was changed
-in place or subset after the target was derived. A stored retry is
-idempotent only
-when its source, target, matrix, requested and canonical identities,
-registry owner, parameters, and artifacts are all identical. Any difference
-is a conflict.
+The result is always stored. An unstored assay that was derived by the same
+single step may become stored without being recomputed; an unstored assay
+with additional in-place operations is rejected, as is one whose stored
+source was changed in place or subset after it was derived. Repeating the
+call returns the object unchanged if the source assay, the matrix, the step
+and its package, the parameters, and the additional results are all
+identical. Any difference under the same assay name causes an error.
 
 The stored assay keeps the \code{rowData} of the stored assay that \code{from} is
-read or replayed from, for the retained features.
+read or recomputed from, for the retained features.
 }
 \examples{
 local({
@@ -76,15 +73,15 @@ local({
         dimnames = list(c("f1", "f2"), c("s1", "s2"))
     )
     pbf <- ProBatchFeatures(input, name = "raw")
-    provider <- "proBatchExampleProvider"
-    provider_step <- function(m, multiplier = 1) m * multiplier
-    on.exit(pb_unregister_steps(provider), add = TRUE)
+    example_package <- "proBatchExamplePackage"
+    example_step <- function(m, multiplier = 1) m * multiplier
+    on.exit(pb_unregister_steps(example_package), add = TRUE)
     pb_register_step(
         "example_precomputed",
-        provider_step,
-        package = provider
+        example_step,
+        package = example_package
     )
-    computed <- provider_step(input, multiplier = 2)
+    computed <- example_step(input, multiplier = 2)
     result <- pb_step_result(computed, list(converged = TRUE))
     updated <- pb_materialize_step_result(
         pbf,

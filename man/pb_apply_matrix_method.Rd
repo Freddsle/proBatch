@@ -20,9 +20,9 @@ pb_apply_matrix_method(
 \arguments{
 \item{x}{Numeric feature-by-sample matrix or long data frame.
 \code{ProBatchFeatures} objects must be transformed with
-\code{pb_transform()} so storage and lineage are preserved.}
+\code{pb_transform()}, which stores the result and its processing history.}
 
-\item{fun}{Function or registered step identifier. The method receives the
+\item{fun}{Function or name of a registered step. The method receives the
 numeric matrix as its first argument. Aligned \code{sample_annotation} is
 also supplied when the method declares that argument or accepts \code{...}.}
 
@@ -36,38 +36,38 @@ also supplied when the method declares that argument or accepts \code{...}.}
 \item{measure_col}{Numeric measurement column for long input.}
 
 \item{missing}{One character scalar: \code{"error"} (reject missing values),
-\code{"keep"} (retain them), \code{"drop_features"} (remove incomplete feature rows),
-or \code{"fill"} (replace them). Attributes, including names and classes,
-partial names, and legacy inputs are rejected.}
+\code{"keep"} (retain them), \code{"drop_features"} (remove features with missing
+values), or \code{"fill"} (impute a constant). Attributes, including names and
+classes, partial names, and older settings are rejected.}
 
 \item{fill_value}{One finite, non-missing numeric scalar for the \code{"fill"}
-policy; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
+option; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
 \code{NA}, \code{NaN}, and infinities are rejected.}
 
-\item{keep_all}{Long-output column policy. \code{"default"} preserves the
+\item{keep_all}{Columns kept in long output. \code{"default"} preserves the
 input columns, \code{"all"} also appends non-conflicting annotation
 columns, and \code{"minimal"} retains only the feature, sample,
 and measurement columns.}
 
-\item{...}{Additional arguments forwarded to \code{fun}. The adapter-owned
-\code{data_matrix} and \code{sample_annotation} arguments must not be
+\item{...}{Additional arguments forwarded to \code{fun}. This function sets
+\code{data_matrix} and \code{sample_annotation}, so they must not be
 supplied through \code{...}.}
 }
 \value{
 A validated numeric matrix for matrix input, or a long data frame
   whose retained rows remain in their original relative order. If the method
-  returns a \code{pb_step_result}, the adapter returns a
+  returns a \code{pb_step_result}, this function returns a
   \code{pb_step_result} with the validated or restored data
-  and unchanged artifacts.
+  and unchanged additional results.
 }
 \description{
 Converts supported inputs to a numeric feature-by-sample matrix, aligns
-sample annotation by identifiers, invokes a function or registered step,
-validates its result, and reconstructs long data without
-joins or Cartesian expansion.
-Input matrices satisfy \code{pb_validate_matrix()} before missing-value
-handling and invocation. Returned matrices use the same validator before
-any long-output restoration.
+sample annotation by identifiers, runs a function or registered step,
+validates its result, and, for long input, returns long data without
+duplicating rows.
+Input matrices satisfy \code{pb_validate_matrix()} before missing values are
+handled and the method runs. Returned matrices pass the same check before
+any conversion back to long format.
 }
 \examples{
 matrix_input <- matrix(

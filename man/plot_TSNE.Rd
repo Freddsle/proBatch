@@ -54,8 +54,8 @@ plot_TSNE(data_matrix, ...)
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -79,29 +79,30 @@ first two dimensions are plotted.}
 \code{max(1, floor((n_samples - 1) / 3))} are reduced with a warning.}
 
 \item{initial_dims}{Positive integer number of input dimensions retained by
-the initial PCA step performed by the backend.}
+the initial PCA step of \code{Rtsne::Rtsne()}.}
 
 \item{max_iter}{Positive integer number of t-SNE iterations.}
 
 \item{fill_the_missing}{Missing-value handling shared by PCA, t-SNE, and
 UMAP. A finite numeric scalar replaces missing values and defaults to
-\code{-1}; \code{NULL} or \code{FALSE} removes incomplete features. The
-function warns before applying either non-error handling path.}
+\code{-1}; \code{NULL} or \code{FALSE} removes features with missing
+values. The function warns in both cases.}
 
 \item{color_scheme}{a named vector of colors to map to \code{batch_col},
 names corresponding to the levels of the factor. For continuous variables,
 vector doesn't need to be named.}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{point_size}{Point size supplied to \code{ggplot2::geom_point()}.}
 
 \item{point_alpha}{Alpha transparency for plotted points.}
 
 \item{random_seed}{Optional integer seed for reproducible t-SNE coordinates.
-A supplied seed is scoped to the backend call and leaves the caller's
-random-number state unchanged. When \code{NULL}, the caller controls that state.}
+A supplied seed is used only for the \code{Rtsne::Rtsne()} call and leaves the
+random-number state of your session unchanged. When \code{NULL}, that state is
+used.}
 
 \item{use_plotlyrender}{Logical; return a \code{plotly} object instead of a
 \code{ggplot}.}
@@ -114,16 +115,16 @@ implemented; use \code{NULL} for the default ggplot theme.}
 \item{plotly_param}{Named list of optional arguments such as \code{width} and
 \code{height} passed to \code{plotly::plot_ly()}.}
 
-\item{...}{Named backend arguments forwarded to \code{Rtsne::Rtsne()} by the
+\item{...}{Named arguments forwarded to \code{Rtsne::Rtsne()} by the
 default method. In the \code{ProBatchFeatures} method these are shared
 default-method arguments.}
 
 \item{pbf_name}{Assay name(s) used when \code{data_matrix} is a
 \code{ProBatchFeatures}.}
 
-\item{assay_args}{\code{ProBatchFeatures} method only. A named list keyed by
-selected assay, with each value a named list that overrides shared
-default-method arguments for that assay.}
+\item{assay_args}{\code{ProBatchFeatures} method only. A list with entries named
+by assay, each a named list that overrides shared default-method arguments
+for that assay.}
 
 \item{return_gridExtra}{Logical; for multiple assays, return an invisible
 list containing the arranged \code{grob} and named ordered \code{plots}.}

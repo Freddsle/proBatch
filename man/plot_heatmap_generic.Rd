@@ -44,7 +44,7 @@
 }
 \arguments{
 \item{data_matrix}{Input object: matrix-like data or a
-\code{ProBatchFeatures} instance.}
+\code{ProBatchFeatures} object.}
 
 \item{column_annotation_df}{data frame annotating columns of
 \code{data_matrix}}
@@ -80,10 +80,10 @@ for each factor to be plotted; for factor-like variables a named vector
 color list returned by \code{sample_annotation_to_colors}}
 
 \item{fill_the_missing}{numeric value that the missing values are
-substituted with, or \code{NULL} if features with missing
+replaced with, or \code{NULL} if features with missing
 values are to be excluded.}
 
-\item{color_for_missing}{special color to make missing values.
+\item{color_for_missing}{special color to mark missing values.
 Usually black or white, depending on \code{heatmap_color}}
 
 \item{heatmap_color}{vector of colors used in heatmap (typically a gradient)}
@@ -98,8 +98,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{...}{other parameters of \code{link[pheatmap]{pheatmap}}}
 

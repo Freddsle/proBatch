@@ -28,9 +28,9 @@ pb_transform(
 Use \code{\link[=pb_list_steps]{pb_list_steps()}} to list registered steps, including
 \code{"imputeConstant"} and \code{"imputeMinimum"} (see \code{\link[=simple_impute_dm]{simple_impute_dm()}}).}
 
-\item{funs}{Optional same-length vector or list of functions or registered
-canonical names or aliases (default: \code{steps}). Registered aliases are
-resolved to their canonical names for operation logging.}
+\item{funs}{Optional same-length vector or list of functions, or of main
+names or aliases of registered steps (default: \code{steps}). Registered
+aliases are recorded under the main name.}
 
 \item{params_list}{list of parameter lists (same length as steps)}
 
@@ -38,9 +38,9 @@ resolved to their canonical names for operation logging.}
 
 \item{store_fast_steps}{Logical; if \code{FALSE}, intermediate steps listed in
 \code{fast_steps} are computed but not stored. A final \code{log} or \code{log2} step is
-also virtual unless \code{final_name} is supplied. Setting
-\code{store_fast_steps = TRUE} materializes it; other final steps are
-materialized regardless.}
+not stored either, unless \code{final_name} is supplied. Setting
+\code{store_fast_steps = TRUE} stores it; other final steps are
+always stored.}
 
 \item{fast_steps}{Steps treated as fast (default:
 \code{c("log", "log2", "medianNorm")}).}
@@ -48,41 +48,40 @@ materialized regardless.}
 \item{store_intermediate}{logical; if TRUE store every step
 (overrides fast behavior)}
 
-\item{final_name}{Optional final assay name override in
-\verb{<level>::<pipeline>} form. It must differ from \code{from}. Stored assays and
-virtual operation-log targets share one result namespace, so a conflicting
-explicit name is rejected rather than disambiguated unless the request is
-an exact idempotent retry. Supplying a name materializes the final result
-even for an otherwise ephemeral log step.}
+\item{final_name}{Optional name of the final assay in
+\verb{<level>::<pipeline>} form. It must differ from \code{from}. A name that a
+stored or unstored assay already uses causes an error, unless the call
+repeats the one that created that assay. Supplying a name stores the final
+result even for a log step.}
 
 \item{backend}{"memory","hdf5","auto"}
 
 \item{hdf5_path}{Optional file path used when \code{backend = "hdf5"}.}
 }
 \value{
-ProBatchFeatures with the requested pipeline
-added (as log and/or assay)
+ProBatchFeatures with the requested steps recorded and, if stored,
+the resulting assay added
 }
 \description{
 Compute a pipeline and optionally store only the final result
 }
 \details{
-Registered steps record their canonical name and provider package.
-When a step returns \code{\link[=pb_step_result]{pb_step_result()}} and its assay is materialized, the
-result's artifacts are available through \code{\link[=pb_step_artifacts]{pb_step_artifacts()}}. Step
-results must retain all samples in input order; an input-ordered feature
-subset is allowed. A stored result keeps the \code{rowData} of the stored
-assay its input is read or replayed from, for the retained features.
-Before each step is invoked, its input must satisfy \code{\link[=pb_validate_matrix]{pb_validate_matrix()}},
-including matrices passed from earlier steps. Unnamed or blank identifiers
-and matrix-like inputs such as \code{DelayedMatrix} now cause an error before
-the method runs. Missing and nonfinite values remain subject to the
-method's own policies.
+Registered steps are recorded with their main name and package. When
+a step returns \code{\link[=pb_step_result]{pb_step_result()}} and its assay is stored, the additional
+results are available through \code{\link[=pb_step_artifacts]{pb_step_artifacts()}}. Step results must
+retain all samples in input order; an input-ordered feature subset is
+allowed. A stored result keeps the \code{rowData} of the stored assay its input
+is read or recomputed from, for the retained features. Before each step is
+run, its input must satisfy \code{\link[=pb_validate_matrix]{pb_validate_matrix()}}, including matrices
+passed from earlier steps. Missing, empty, or whitespace-only row or column
+names and matrix-like inputs such as \code{DelayedMatrix} now cause an error
+before the method runs. How missing and nonfinite values are handled
+depends on the method.
 
-A virtual target cannot be retried or used as \code{from} once the stored
-assay it is replayed from was changed in place or subset after the target
-was derived; derive it again under a new name, for example from an assay
-filtered with \code{inplace = FALSE}.
+An unstored assay cannot be created again or used as \code{from} once the
+stored assay it is recomputed from was changed in place or subset after
+the unstored assay was derived; derive it again under a new name, for
+example from an assay filtered with \code{inplace = FALSE}.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

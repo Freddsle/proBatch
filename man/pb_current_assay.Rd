@@ -10,7 +10,7 @@ pb_current_assay(object)
 \item{object}{A \code{ProBatchFeatures} object.}
 }
 \value{
-character(1) assay identifier for the most recently stored assay
+character(1) name of the most recently stored assay
 }
 \description{
 Current (latest) assay name

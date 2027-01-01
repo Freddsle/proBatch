@@ -31,8 +31,8 @@ feature IDs in rownames and file/sample names as colnames. See
 
 \item{protein_name}{the name of the protein}
 
-\item{peptide_annotation}{long format data frame with peptide ID and their
-corresponding protein and/or gene annotations. See
+\item{peptide_annotation}{data frame with one row per feature (e.g.
+peptide) and its corresponding protein and/or gene annotations. See
 \code{help("example_peptide_annotation")}.}
 
 \item{protein_col}{column where protein names are specified}
@@ -42,7 +42,7 @@ ID used in the long format representation \code{df_long}. In the wide
 formatted representation \code{data_matrix} this
 corresponds to the row names.}
 
-\item{factors_to_plot}{vector of technical and biological covariates to be
+\item{factors_to_plot}{vector of technical and biological factors to be
 plotted in this diagnostic plot (assumed to be present in
 \code{sample_annotation})}
 
@@ -66,10 +66,10 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
-\item{...}{parameters for the corrplot visualisation}
+\item{...}{further arguments passed to \code{\link[pheatmap]{pheatmap}}}
 }
 \value{
 \code{pheatmap} object

@@ -27,8 +27,8 @@ corresponds to the row names.}
 data frame containing peptide annotations
 }
 \description{
-Create light-weight peptide annotation data frame for selection
-of illustrative proteins
+Create a small peptide annotation data frame, e.g. for selection
+of proteins to plot
 }
 \examples{
 data("example_proteome", package = "proBatch")

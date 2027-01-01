@@ -71,8 +71,8 @@ feature IDs in rownames and file/sample names as colnames. See
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{batch_col}{column in \code{sample_annotation} that should be used for
@@ -105,17 +105,18 @@ order. It is used for in initial assessment plots
 returns the \code{fit_df} (for curve inspection)
 alongside the corrected matrix.}
 
-\item{no_fit_imputed}{(logical) whether to use imputed
-  (requant) values, as flagged in
-\code{qual_col} by \code{qual_value} for data transformation}
+\item{no_fit_imputed}{(logical) whether to leave out imputed
+  (requantified) values, as flagged in
+\code{qual_col} by \code{qual_value}, when normalizing, fitting curves, or
+estimating batch effects}
 
 \item{qual_col}{column to color point by certain value denoted
-by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 output data, which means argument value has to be set to \code{m_score}.}
 
 \item{qual_value}{value in \code{qual_col} to color. For OpenSWATH data,
-this argument value has to be set to \code{2} (this is an \code{m_score}
-value for imputed values (requant values).}
+this argument value has to be set to \code{2}, the \code{m_score} of imputed
+(requantified) values. In the example data, use \code{TRUE}.}
 
 \item{min_measurements}{Minimum number of samples per
 batch required for fitting.}
@@ -129,7 +130,7 @@ sample. It minimally has a \code{sample_id_col}, a \code{feature_id_col}
 and a \code{measure_col}, but usually also an \code{m_score} (in OpenSWATH
 output result file). See \code{help("example_proteome")} for more details.}
 
-\item{keep_all}{when transforming the data (normalize, correct) - acceptable
+\item{keep_all}{when processing the data (normalize, correct) - acceptable
 values: all/default/minimal (which set of columns be kept).}
 
 \item{x}{Data in long (\code{data.frame}) or wide (\code{matrix}) form,
@@ -141,10 +142,10 @@ controlled by \code{format}.}
 
 \item{discrete_func}{batch method name.}
 
-\item{fill_the_missing}{Missing-value policy applied \emph{before} discrete
+\item{fill_the_missing}{Missing-value option applied \emph{before}
 correction: \code{"error"} (default), \code{"keep"},
 \code{"drop_features"}, or \code{"fill"}. \code{"keep"} passes NA to the
-engine; see
+selected correction method; see
 \code{\link{correct_with_ComBat}()} for ComBat limits. For one release,
 \code{FALSE}, a numeric scalar, and \code{"remove"}, \code{"rm"},
 or \code{"REMOVE"} are translated with a deprecation warning. Explicit
@@ -153,8 +154,8 @@ or \code{"REMOVE"} are translated with a deprecation warning. Explicit
 \item{par.prior}{Logical; use parametric prior (ComBat) or non-parametric.}
 
 \item{covariates_cols}{Optional character vector of
-\code{sample_annotation} columns included in \code{mod} for ComBat
-(biological or nuisance covariates).}
+\code{sample_annotation} columns included in \code{mod} for ComBat:
+covariates whose effects should be kept, for example condition or sex.}
 
 \item{fill_value}{Finite numeric scalar used only with
 \code{fill_the_missing = "fill"}.}
@@ -179,7 +180,7 @@ Batch correction of normalized data to bring each feature within each batch
 to a comparable scale. The following methods are available:
 \enumerate{
   \item \strong{Per-feature centering by median/mean}:
-    \code{\link{center_feature_batch}()} — unified API for long
+    \code{\link{center_feature_batch}()} — one function for long
     (\code{"long"}) and wide (\code{"wide"}) data via \code{format}, and for
     medians/means via \code{stat}.
 
@@ -187,13 +188,14 @@ to a comparable scale. The following methods are available:
     \code{\link{correct_with_ComBat}()} adjusts for discrete batch effects
     using parametric or non-parametric empirical Bayes (Johnson et al.,
     2007). \code{fill_the_missing = "keep"} preserves input NA; see
-    \code{\link{correct_with_ComBat}()} for support limits.
+    \code{\link{correct_with_ComBat}()} for the number of values it needs.
 
-  \item \strong{Linear batch correction with limma}:
-    \code{\link{correct_with_removeBatchEffect}()} removes linear batch
-    effects via \code{limma::removeBatchEffect}. \strong{Missing data:} NA
-    values in the \emph{expression/intensity matrix} are allowed; the
-    \emph{design matrix} (batch/covariates) must be free of missing values.
+  \item \strong{Batch correction with a linear model (limma)}:
+    \code{\link{correct_with_removeBatchEffect}()} removes batch effects
+    estimated with a linear model via \code{limma::removeBatchEffect}.
+    \strong{Missing data:} NA values in the \emph{expression/intensity
+    matrix} are allowed; the \emph{design matrix} (batch/covariates) must be
+    free of missing values.
 
   \item \strong{Continuous drift correction}:
     \code{\link{adjust_batch_trend_df}()} fits and removes within-batch
@@ -208,7 +210,7 @@ combine continuous and/or discrete corrections in one call.
 \code{\link{proBatch-defunct}} lists the replacements of the defunct
 \code{_df} and \code{_dm} wrappers.
 
-Adjust batch signal trend with the custom (continuous) fit.
+Correct signal drift within batches with a fitted curve.
 Should be followed by discrete corrections, e.g.
 \code{center_feature_batch()} or \code{correct_with_ComBat()}. Available for
 both long format data frame (\code{adjust_batch_trend_df()}) and data matrix

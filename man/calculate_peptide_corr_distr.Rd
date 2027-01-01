@@ -2,7 +2,7 @@
 % Please edit documentation in R/correlation-based_diagnostics.R
 \name{calculate_peptide_corr_distr}
 \alias{calculate_peptide_corr_distr}
-\title{Calculate peptide correlation between and within peptides of one protein}
+\title{Calculate peptide correlation within and between proteins}
 \usage{
 calculate_peptide_corr_distr(
   data_matrix,
@@ -18,10 +18,10 @@ feature IDs in rownames and file/sample names as colnames, or a
 `ProBatchFeatures` object. When `data_matrix` is a `ProBatchFeatures`
 object, `pbf_name` is used (or the current assay when `pbf_name = NULL`).}
 
-\item{peptide_annotation}{long format data frame with peptide ID and their
-corresponding protein and/or gene annotations. When `data_matrix` is a
-matrix, this argument is required. When `data_matrix` is a
-`ProBatchFeatures` object and `peptide_annotation` is not provided,
+\item{peptide_annotation}{data frame with one row per feature (e.g.
+peptide) and its corresponding protein and/or gene annotations. When
+`data_matrix` is a matrix, this argument is required. When `data_matrix`
+is a `ProBatchFeatures` object and `peptide_annotation` is not provided,
 rowData from the selected assay is used.}
 
 \item{protein_col}{column where protein names are specified}
@@ -40,7 +40,7 @@ that are suggested to use for plotting in
 \code{\link{plot_peptide_corr_distribution}} as \code{plot_param}:
 }
 \description{
-Calculate peptide correlation between and within peptides of one protein
+Calculate peptide correlation within and between proteins
 }
 \examples{
 data(

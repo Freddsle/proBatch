@@ -2,7 +2,7 @@
 % Please edit documentation in R/correct_batch_effects.R
 \name{correct_with_removeBatchEffect}
 \alias{correct_with_removeBatchEffect}
-\title{Batch effect correction with limma::removeBatchEffect (unified)}
+\title{Batch effect correction with limma::removeBatchEffect}
 \usage{
 correct_with_removeBatchEffect(
   x,
@@ -27,8 +27,8 @@ controlled by \code{format}.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -49,13 +49,14 @@ batch comparison (or other, non-batch factor to be mapped to color in plots).}
 \item{format}{One of \code{"long"} or \code{"wide"}.}
 
 \item{covariates_cols}{Optional \code{sample_annotation} columns for the
-design matrix (biological or nuisance covariates).}
+design matrix: covariates whose effects should be kept, for example
+condition or sex.}
 
-\item{fill_the_missing}{Missing-value policy applied before modeling:
+\item{fill_the_missing}{Missing-value option applied before modeling:
 \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
 \code{"fill"}. With \code{"keep"}, NA values are passed unchanged to
 \code{limma::removeBatchEffect()}. The design matrix (\code{batch_col} and
-\code{covariates_cols}) must be NA-free for every policy.}
+\code{covariates_cols}) must be NA-free for every option.}
 
 \item{keep_all}{For long format, columns to retain (see
 \code{subset_keep_cols()}).}
@@ -64,20 +65,22 @@ design matrix (biological or nuisance covariates).}
 mode supports \code{method}, \code{ndups = 1}, \code{spacing}, \code{block}, \code{correlation}, and
 finite nonnegative scalar or feature-by-sample matrix \code{weights}. Matrix
 weights match the original matrix dimensions; any supplied dimnames must
-match exactly. Other native arguments, including design overrides, are
+match exactly. Other limma arguments, including design overrides, are
 rejected in details mode.}
 
 \item{fill_value}{Finite numeric scalar used only with
 \code{fill_the_missing = "fill"}.}
 
-\item{details}{Logical; return \code{list(data, support)} with exact-design
-observed support from \code{\link[=pb_design_support]{pb_design_support()}}. The default returns only data.}
+\item{details}{Logical; return \code{list(data, support)}, where \code{support} is the
+\code{\link[=pb_design_support]{pb_design_support()}} report on which effects can be estimated for each
+feature. The default returns only data.}
 
-\item{support_contrasts}{Optional sparse named coefficient contrasts for
-\code{\link[=pb_design_support]{pb_design_support()}}; requires \code{details = TRUE}. Names identify the
-protected model coefficients or sum-coded batch coefficients reported in
-\code{support$design_columns}. For a factor \code{condition} with reference C,
-\code{list(D_C = c(conditionD = 1))} requests D minus C.}
+\item{support_contrasts}{Optional named coefficient contrasts for
+\code{\link[=pb_design_support]{pb_design_support()}}, with unlisted coefficients zero; requires
+\code{details = TRUE}. Names identify the covariate coefficients or sum-coded
+batch coefficients reported in \code{support$design_columns}. For a factor
+\code{condition} with reference C, \code{list(D_C = c(conditionD = 1))} requests D
+minus C.}
 }
 \value{
 Matrix if \code{format="wide"}, data.frame if \code{format="long"}
@@ -85,20 +88,23 @@ with batch effects removed. With \code{details = TRUE}, a list containing this
 result as \code{data} and the \code{\link[=pb_design_support]{pb_design_support()}} result as \code{support}.
 }
 \description{
-Removes batch-associated linear effects with
+Removes batch effects estimated with a linear model, using
 removeBatchEffect from limma.
 Works for long or wide via \code{format}. Use \code{covariates_cols} to keep
 biological effects in the design (not removed).
 }
 \details{
-Details describe the effective correction input after missing-value
-handling, excluding zero-weight cells. A globally rank-deficient protected
-plus sum-coded batch design errors before fitting. Constant protected
-covariates also error instead of being dropped in this mode. Per-feature deficiency
-is informational and preserves native results and warnings without another
-fit. Neither rank nor contrast estimability establishes correction quality.
-To assess dependence on earlier imputation, call \code{\link[=pb_design_support]{pb_design_support()}}
-separately with an explicit design and the original observed mask.
+Details describe the data that are corrected, after missing-value
+handling and without values of zero weight. With \code{details = TRUE}, the
+function stops with an error before fitting if the design of covariates and
+batch is not of full rank or if a covariate is constant; by default, limma
+only warns about such a design, and a constant covariate is dropped.
+Features whose own design is not of full rank are only reported; limma's
+results and warnings stay the same, without another fit. Neither rank nor
+contrast estimability establishes correction quality. To assess dependence
+on earlier imputation, call \code{\link[=pb_design_support]{pb_design_support()}} separately with an
+explicit design and the TRUE/FALSE matrix of the values observed before
+imputation.
 
 In \code{\link[=pb_transform]{pb_transform()}}, \code{limmaRBE} with \code{details = TRUE} stores this report
 with the corrected assay; \code{\link[=pb_step_artifacts]{pb_step_artifacts()}} returns it as \code{support}.

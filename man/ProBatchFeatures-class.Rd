@@ -3,8 +3,9 @@
 \docType{class}
 \name{ProBatchFeatures-class}
 \alias{ProBatchFeatures-class}
+\alias{[[<-,ProBatchFeatures,ANY,ANY,ANY-method}
 \title{ProBatchFeatures: QFeatures subclass with operation log,
-levels/pipelines, and lazy storage}
+levels/pipelines, and results computed when needed}
 \value{
 No return value; defines the \code{ProBatchFeatures} S4 class.
 }
@@ -15,10 +16,14 @@ Pipelines are strings produced by get_chain(as_string=TRUE), e.g.,
 "combat_on_medianNorm_on_log".
 }
 \details{
-Ephemeral "fast" steps are computed but not stored by default
+"Fast" steps are computed but not stored by default
 (store_fast_steps = FALSE). Use pb_eval() to compute and return data after a
 step/pipeline without storing. Use pb_transform() to build pipelines and
-optionally materialize the final assay.
+optionally store the final assay.
+
+Each assay keeps its own copy of the sample annotation, but a column removed
+from \code{colData(object)} does not return when a proBatch function or
+\code{object[[assay]] <- value} adds or replaces an assay.
 }
 \section{Slots}{
 

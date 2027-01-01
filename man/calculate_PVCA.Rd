@@ -4,7 +4,7 @@
 \alias{calculate_PVCA}
 \alias{calculate_PVCA.default}
 \alias{calculate_PVCA.ProBatchFeatures}
-\title{Calculate variance distribution by variable}
+\title{Calculate the proportion of variance explained by each factor (PVCA)}
 \usage{
 \method{calculate_PVCA}{default}(
   data_matrix,
@@ -38,8 +38,8 @@ feature IDs in rownames and file/sample names as colnames. See
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -54,15 +54,14 @@ where the filenames (colnames of the \code{data_matrix} are found).}
 are used in PVCA analysis. Columns with fewer than two observed non-missing
 levels are omitted.}
 
-\item{pca_threshold}{the percentile value of the minimum amount of the
-variabilities that the selected principal components need to explain}
+\item{pca_threshold}{minimum proportion (0-1) of the variance that the
+selected principal components explain together}
 
-\item{variance_threshold}{the percentile value of weight each of the factors
-needs to explain (the rest will be lumped together)}
+\item{variance_threshold}{minimum proportion (0-1) of the variance that a
+factor has to explain to be listed separately (the rest are pooled)}
 
-\item{fill_the_missing}{numeric value determining how  missing values
-should be substituted. If \code{NULL}, features with
-missing values are excluded.}
+\item{fill_the_missing}{numeric value that replaces missing values. If
+\code{NULL}, features with missing values are excluded.}
 
 \item{model}{\code{"random"} (default) delegates to \code{pvca::pvcaBatchAssess()},
 preserving its preprocessing and random main effects and all pairwise
@@ -71,15 +70,16 @@ components, with additive main effects by default.}
 
 \item{interactions}{For \code{model = "fixed"}, one logical value; \code{TRUE} adds
 all pairwise interactions after the main effects. Defaults to \code{FALSE}.
-This argument does not control the random backend's interactions;
+This argument does not control the interactions of \code{pvca};
 requesting \code{TRUE} with \code{model = "random"} is an error.}
 
 \item{term_order}{For \code{model = "fixed"}, an optional permutation of the
 retained factor names specifying sequential (Type I) sums-of-squares
 order. \code{NULL} uses \code{factors_for_PVCA} order. In unbalanced or confounded
 designs, earlier terms receive shared variation; balanced crossed designs
-give order-independent main-effect shares. Pairwise terms, when requested,
-follow main effects in formula order. Not supported for the random model.}
+give order-independent proportions for the main effects. Pairwise terms,
+when requested, follow main effects in formula order. Not supported for the
+random-effects model.}
 
 \item{...}{For \code{ProBatchFeatures} input, additional per-assay arguments
 forwarded to \code{calculate_PVCA.default()}. Unmatched arguments captured by
@@ -89,27 +89,29 @@ the default method's own \code{...} are currently ignored.}
 is a \code{ProBatchFeatures}.}
 }
 \value{
-For matrix input, a data frame of Principal Variance Component
-weights. For \code{ProBatchFeatures} input, one selected assay returns that data
-frame and multiple assays return a named list of data frames.
+For matrix input, a data frame with the proportion of variance
+explained by each factor (column \code{weights}). For \code{ProBatchFeatures} input,
+one selected assay returns that data frame and multiple assays return a
+named list of data frames.
 }
 \description{
-Calculate variance distribution by variable
+Calculate the proportion of variance explained by each factor (PVCA)
 }
 \details{
-The fixed model uses the supplied measurement scale without additional
-normalization: it centers each feature, decomposes the sample correlation
-matrix, and retains leading components reaching \code{pca_threshold} in \verb{(0, 1]},
-with at least three components when that many have positive eigenvalues.
-All declared annotations are treated as categorical. Each component's term
-and residual sums of squares are divided by their total and averaged using
-the retained eigenvalues as weights, so the returned shares sum to one.
-Fully aliased terms have zero incremental share in the declared order.
-Missing annotations in retained factors, nonfinite measurements after missing-value
-handling, undefined sample correlations, or retained components without
-sample variation cause an error. At least two features and two samples are
-required. Fixed and random shares are different estimands; versions of
-\code{pvca} may also preprocess input differently.
+The fixed-effects model uses the supplied measurement scale without
+additional normalization: it centers each feature, decomposes the sample
+correlation matrix, and retains leading components reaching \code{pca_threshold}
+in \verb{(0, 1]}, with at least three components when that many have positive
+eigenvalues. All declared annotations are treated as categorical. Each
+component's term and residual sums of squares are divided by their total and
+averaged using the retained eigenvalues as weights, so the returned
+proportions sum to one. Fully aliased terms explain no further variance in
+the given order. Missing annotations in retained factors, nonfinite
+measurements after missing-value handling, undefined sample correlations, or
+retained components without sample variation cause an error. At least two
+features and two samples are required. The fixed-effects and random-effects
+models estimate different quantities; versions of \code{pvca} may also preprocess
+input differently.
 }
 \examples{
 data(

@@ -104,8 +104,8 @@ arranged grob is returned invisibly when `draw = TRUE`.}
 named list such as returned by [sample_annotation_to_colors()].}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
-`NULL`, the most recent assay returned by [pb_current_assay()] is used.
-Only used by the `ProBatchFeatures` method.}
+`NULL`, all stored assays are plotted. Only used by the
+`ProBatchFeatures` method.}
 
 \item{nrow, ncol}{Integers controlling the layout when multiple assays are
 plotted. If both are `NULL`, a roughly square layout
@@ -127,8 +127,8 @@ assays at once by arranging the resulting heatmaps into a
 user-controlled grid layout.
 }
 \details{
-For a grouped view that collapses samples by metadata and shows within-group
-observed fractions, see [plot_grouped_NA_heatmap()].
+For a grouped view that collapses samples by metadata and shows the
+proportion of observed values per group, see [plot_grouped_NA_heatmap()].
 }
 \examples{
 missing_matrix <- matrix(

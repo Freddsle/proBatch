@@ -89,32 +89,33 @@ where the filenames (colnames of the \code{data_matrix} are found).}
 column with expression/abundance/intensity; otherwise, it is used
 internally for consistency.}
 
-\item{no_fit_imputed}{(logical) whether to use imputed
-  (requant) values, as flagged in
-\code{qual_col} by \code{qual_value} for data transformation}
+\item{no_fit_imputed}{(logical) whether to leave out imputed
+  (requantified) values, as flagged in
+\code{qual_col} by \code{qual_value}, when normalizing, fitting curves, or
+estimating batch effects}
 
 \item{qual_col}{column to color point by certain value denoted
-by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 output data, which means argument value has to be set to \code{m_score}.}
 
 \item{qual_value}{value in \code{qual_col} to color. For OpenSWATH data,
-this argument value has to be set to \code{2} (this is an \code{m_score}
-value for imputed values (requant values).}
+this argument value has to be set to \code{2}, the \code{m_score} of imputed
+(requantified) values. In the example data, use \code{TRUE}.}
 
-\item{keep_all}{when transforming the data (normalize, correct) - acceptable
+\item{keep_all}{when processing the data (normalize, correct) - acceptable
 values: all/default/minimal (which set of columns be kept).}
 
 \item{sample_annotation}{optional data frame with sample-level metadata
 used to support within-batch normalization for data frames or matrices.}
 
 \item{group_col}{character(1); column in `sample_annotation` (or `df_long`)
-identifying batches/centers for within-batch normalization.}
+identifying batches/labs for within-batch normalization.}
 
-\item{inside_batch}{logical; when `TRUE`, perform median centering within
+\item{inside_batch}{logical; when `TRUE`, perform median normalization within
 each level of `group_col` after excluding rows that are entirely `NA`
 within the corresponding subset.}
 
-\item{normalize_func}{global batch normalization method
+\item{normalize_func}{sample normalization method, applied across all samples
 (`quantile` or `medianCentering`)}
 
 \item{log_base}{whether to log transform data matrix
@@ -128,11 +129,11 @@ The data in the same format as input (\code{data_matrix} or
   method are stored in \code{preNorm_<measure_col>} (for example,
   \code{preNorm_Intensity}) and normalized values are stored in
   \code{measure_col}. When median normalization excludes flagged imputed
-  values, the saved pre-normalization column contains the masked values used
-  for fitting.
+  values, the saved pre-normalization column contains \code{NA} in their
+  place.
 }
 \description{
-Normalization of raw (usually log-transformed) data.
+Normalization of (usually log-transformed) data.
 Normalization brings the samples to the same scale. Currently the following
 normalization functions are implemented:
 \enumerate{
@@ -158,7 +159,7 @@ data(
 # Quantile normalization:
 quantile_normalized_matrix <- quantile_normalize_dm(example_proteome_matrix)
 
-# Median centering:
+# Median normalization:
 median_normalized_df <- normalize_sample_medians_df(example_proteome)
 
 # Transform the data in one go:

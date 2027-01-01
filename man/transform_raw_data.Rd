@@ -10,7 +10,7 @@
 \alias{unlog_dm}
 \alias{unlog_dm.default}
 \alias{unlog_dm.ProBatchFeatures}
-\title{Functions to log transform raw data before normalization and batch correction}
+\title{Functions to log transform data before normalization and batch correction}
 \usage{
 log_transform_df(df_long, log_base = 2, offset = 1, measure_col = "Intensity")
 
@@ -72,12 +72,12 @@ produced by the S3 methods.}
   `ProBatchFeatures` result produced by [pb_transform()].
 }
 \description{
-Functions to log transform raw data before normalization and batch correction
+Functions to log transform data before normalization and batch correction
 
 Log transformation of the data long format.
 
-"Unlog" transformation of the data to pre-log form (for
-quantification, forcing log-transform)
+Back-transformation of log intensities to the original scale (for
+quantification tools that log-transform the data themselves)
 
 Log transformation of the data matrix format.
 }

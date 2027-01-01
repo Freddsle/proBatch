@@ -15,11 +15,11 @@ plot_CV_distr.df(
 )
 }
 \arguments{
-\item{CV_df}{data frame with Total CV for each feature &
-(optionally) per-batch CV}
+\item{CV_df}{data frame with \code{CV_total} for each feature &
+(optionally) \code{CV_perBatch}}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{filename}{path where the results are saved.
 If null the object is returned to the active window; otherwise, the object

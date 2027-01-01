@@ -9,8 +9,7 @@ color_list_to_df(color_list, sample_annotation, sample_id_col = "FullRunName")
 \arguments{
 \item{color_list}{list of colors}
 
-\item{sample_annotation}{factor-based configuration
-of the sample annotation}
+\item{sample_annotation}{data frame with the sample annotation}
 
 \item{sample_id_col}{Column containing sample identifiers. When absent or
 unusable, row names and then row positions are used.}

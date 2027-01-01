@@ -4,7 +4,7 @@
 \alias{find_duplicated_columns}
 \alias{find_duplicated_columns.default}
 \alias{find_duplicated_columns.ProBatchFeatures}
-\title{Identify duplicated columns in metadata or assays}
+\title{Identify duplicated annotation columns}
 \usage{
 find_duplicated_columns(x, ...)
 
@@ -38,8 +38,8 @@ A list of character vectors (each of length two) naming duplicated
   column pairs. An empty list is returned when no duplicates are detected.
 }
 \description{
-Compare columns after stripping attributes and normalising integer storage
-to double, then report pairs with matching values and `NA` placements. The
+Compare columns after stripping attributes and treating 1 and 1.0 as
+equal, then report pairs with matching values and `NA` placements. The
 method works on plain data frames as well as on [`ProBatchFeatures`] objects
 by extracting the relevant annotation tables.
 }

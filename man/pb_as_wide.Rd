@@ -9,9 +9,9 @@ pb_as_wide(object, assay = pb_current_assay(object), name = "intensity")
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{assay}{Assay identifier to extract; defaults to the current assay.}
+\item{assay}{Assay name; defaults to the current assay.}
 
-\item{name}{Assay entry name inside the \code{SummarizedExperiment} to return.}
+\item{name}{Name of the matrix inside the \code{SummarizedExperiment} to return.}
 }
 \value{
 Numeric matrix-like data corresponding to the requested assay.

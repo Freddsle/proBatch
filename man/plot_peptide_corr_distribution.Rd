@@ -36,10 +36,10 @@ feature IDs in rownames and file/sample names as colnames, or a
 `ProBatchFeatures` object. When `data_matrix` is a `ProBatchFeatures`
 object, `pbf_name` is used (or the current assay when `pbf_name = NULL`).}
 
-\item{peptide_annotation}{long format data frame with peptide ID and their
-corresponding protein and/or gene annotations. When `data_matrix` is a
-matrix, this argument is required. When `data_matrix` is a
-`ProBatchFeatures` object and `peptide_annotation` is not provided,
+\item{peptide_annotation}{data frame with one row per feature (e.g.
+peptide) and its corresponding protein and/or gene annotations. When
+`data_matrix` is a matrix, this argument is required. When `data_matrix`
+is a `ProBatchFeatures` object and `peptide_annotation` is not provided,
 rowData from the selected assay is used.}
 
 \item{protein_col}{column where protein names are specified}
@@ -59,8 +59,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme}{ggplot theme, by default \code{classic}.
 Can be easily overridden}

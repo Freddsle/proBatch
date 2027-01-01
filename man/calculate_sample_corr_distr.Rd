@@ -3,7 +3,7 @@
 \name{calculate_sample_corr_distr}
 \alias{calculate_sample_corr_distr}
 \title{Calculates correlation for all pairs of the samples in data matrix, labels
-as replicated/same_batch/unrelated in output columns (see "Value").}
+as replicates, same batch, or other pairs in output columns (see "Value").}
 \usage{
 calculate_sample_corr_distr(
   data_matrix,
@@ -30,8 +30,8 @@ is a `ProBatchFeatures` object and `sample_annotation` is not provided,
 all samples are taken into account for plotting}
 
 \item{biospecimen_id_col}{column in \code{sample_annotation}
-that defines a unique bio ID, which is usually a combination
-of conditions or groups.
+with the ID of the biological sample; its technical replicates
+share this ID.
  Tip: if such ID is absent, but can be defined from several columns, create
  new \code{biospecimen_id} column}
 
@@ -64,7 +64,7 @@ created the same as \code{sample_id_1}
 }
 \description{
 Calculates correlation for all pairs of the samples in data matrix, labels
-as replicated/same_batch/unrelated in output columns (see "Value").
+as replicates, same batch, or other pairs in output columns (see "Value").
 }
 \examples{
 data(

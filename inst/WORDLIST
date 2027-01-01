@@ -42,6 +42,7 @@ UniProt
 UniProtID
 Unlog
 Unregister
+UpSet
 Visualise
 aLFQ
 acs
@@ -55,6 +56,8 @@ benchmarking
 bijective
 binarize
 biospecimen
+centerFeatureMeans
+centerFeatureMedians
 colData
 colMedians
 coli
@@ -73,6 +76,7 @@ estimands
 et
 fontsize
 ggplot
+ggupset
 glm
 grepl
 gridExtra
@@ -118,6 +122,7 @@ proteotypic
 qual
 removeBatchEffect
 requant
+requantified
 rowData
 schemas
 spectrometry

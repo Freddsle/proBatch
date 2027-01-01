@@ -32,12 +32,12 @@ internally for consistency.}
 where the filenames (colnames of the \code{data_matrix} are found).}
 
 \item{qual_col}{column to color point by certain value denoted
-by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 output data, which means argument value has to be set to \code{m_score}.}
 
 \item{qual_value}{value in \code{qual_col} to color. For OpenSWATH data,
-this argument value has to be set to \code{2} (this is an \code{m_score}
-value for imputed values (requant values).}
+this argument value has to be set to \code{2}, the \code{m_score} of imputed
+(requantified) values. In the example data, use \code{TRUE}.}
 }
 \value{
 \code{data_matrix} (\link{proBatch}) like matrix

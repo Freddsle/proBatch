@@ -2,7 +2,7 @@
 % Please edit documentation in R/correct_batch_effects.R
 \name{correct_with_ComBat}
 \alias{correct_with_ComBat}
-\title{ComBat-based batch correction (unified)}
+\title{ComBat-based batch correction}
 \usage{
 correct_with_ComBat(
   x,
@@ -29,8 +29,8 @@ controlled by \code{format}.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -53,10 +53,10 @@ batch comparison (or other, non-batch factor to be mapped to color in plots).}
 \item{par.prior}{Logical; ComBat parametric prior (vs non-parametric).}
 
 \item{covariates_cols}{Optional character vector of
-\code{sample_annotation} columns included in \code{mod} for ComBat
-(biological or nuisance covariates).}
+\code{sample_annotation} columns included in \code{mod} for ComBat:
+covariates whose effects should be kept, for example condition or sex.}
 
-\item{fill_the_missing}{Missing-value policy prior to ComBat:
+\item{fill_the_missing}{Missing-value option prior to ComBat:
 \code{"error"} (default), \code{"keep"}, \code{"drop_features"}, or
 \code{"fill"}. \code{"keep"} passes NA to \code{sva::ComBat()}.
 Fitted features need at least two observations per batch, or one in
@@ -68,16 +68,16 @@ bypass this check; they are not batch-corrected.}
 \code{subset_keep_cols()}).}
 
 \item{no_fit_imputed}{If \code{TRUE} and \code{qual_col}
-provided, masked values are excluded when building the matrix (original
-values still corrected).}
+provided, imputed values are treated as missing when building the matrix;
+see \code{fill_the_missing}.}
 
 \item{qual_col}{column to color point by certain value denoted
-by \code{qual_value}. Design with inferred/requant values in OpenSWATH
+by \code{qual_value}. Designed for imputed (requantified) values in OpenSWATH
 output data, which means argument value has to be set to \code{m_score}.}
 
 \item{qual_value}{value in \code{qual_col} to color. For OpenSWATH data,
-this argument value has to be set to \code{2} (this is an \code{m_score}
-value for imputed values (requant values).}
+this argument value has to be set to \code{2}, the \code{m_score} of imputed
+(requantified) values. In the example data, use \code{TRUE}.}
 
 \item{...}{Further arguments passed to \code{sva::ComBat()}, for example
 \code{ref.batch} for reference-batch correction, which returns that batch
@@ -96,9 +96,9 @@ Optionally accepts covariates through
 \code{covariates_cols} (passed as \code{mod}).
 }
 \note{
-Counts do not establish model rank or positive residual variance.
-  Sparse fits may fail or return nonfinite values; the alternative
-  policies are \code{"drop_features"} and \code{"fill"}.
+Enough observations do not guarantee a fit.
+  Fits from few values may fail or return nonfinite values; the alternatives
+  are \code{"drop_features"} and \code{"fill"}.
 }
 \examples{
 data(

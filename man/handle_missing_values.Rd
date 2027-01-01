@@ -15,22 +15,22 @@ handle_missing_values(
 \item{data_matrix}{Numeric feature-by-sample matrix.}
 
 \item{warning_message}{Error message used when missing values are present
-under the default \code{"error"} policy.}
+under the default \code{"error"} option.}
 
-\item{fill_the_missing}{Canonical policy from
+\item{fill_the_missing}{One of the options of
 \code{pb_validate_missing_policy()}. For one release, \code{FALSE}, a
 numeric scalar, and \code{"remove"}, \code{"rm"}, or \code{"REMOVE"} are
 translated with a deprecation warning. Explicit \code{NULL} is an error.}
 
 \item{fill_value}{One finite, non-missing numeric scalar for the \code{"fill"}
-policy; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
+option; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
 \code{NA}, \code{NaN}, and infinities are rejected.}
 }
 \value{
-A numeric matrix with the requested missing-value policy applied.
+A numeric matrix with the requested missing-value option applied.
 }
 \description{
-Applies the package-wide missing-value policy used before matrix-oriented
+Applies the missing-value option used before matrix-oriented
 batch correction. Feature dropping never removes sample columns, including
 when the input happens to be square and symmetric.
 }

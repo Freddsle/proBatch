@@ -16,8 +16,8 @@ validate_batch_design(
 \arguments{
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{batch_col}{column in \code{sample_annotation} that should be used for

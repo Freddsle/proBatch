@@ -4,7 +4,7 @@
 \alias{plot_PVCA}
 \alias{plot_PVCA.default}
 \alias{plot_PVCA.ProBatchFeatures}
-\title{Plot variance distribution by variable}
+\title{Plot the proportion of variance explained by each factor (PVCA)}
 \usage{
 \method{plot_PVCA}{default}(
   data_matrix,
@@ -50,12 +50,12 @@
 }
 \arguments{
 \item{data_matrix}{Input object: matrix-like data or a
-\code{ProBatchFeatures} instance.}
+\code{ProBatchFeatures} object.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -67,20 +67,19 @@ corresponds to the row names.}
 where the filenames (colnames of the \code{data_matrix} are found).}
 
 \item{technical_factors}{vector \code{sample_annotation} column names that
-are technical covariates}
+are technical factors}
 
 \item{biological_factors}{vector \code{sample_annotation} column names, that
-are biologically meaningful covariates}
+are biologically meaningful factors}
 
-\item{fill_the_missing}{numeric value determining how  missing values
-should be substituted. If \code{NULL}, features with missing values are
-excluded.}
+\item{fill_the_missing}{numeric value that replaces missing values. If
+\code{NULL}, features with missing values are excluded.}
 
-\item{pca_threshold}{the percentile value of the minimum amount of the
-variabilities that the selected principal components need to explain}
+\item{pca_threshold}{minimum proportion (0-1) of the variance that the
+selected principal components explain together}
 
-\item{variance_threshold}{the percentile value of weight each of the
-covariates needs to explain (the rest will be lumped together)}
+\item{variance_threshold}{minimum proportion (0-1) of the variance that a
+factor has to explain to be listed separately (the rest are pooled)}
 
 \item{colors_for_bars}{four-item color vector, specifying colors for the
 following categories: c('residual', 'biological',
@@ -96,8 +95,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme}{ggplot theme, by default \code{classic}.
 Can be easily overridden}
@@ -114,16 +113,16 @@ components, with additive main effects by default.}
 
 \item{interactions}{For \code{model = "fixed"}, one logical value; \code{TRUE} adds
 all pairwise interactions after the main effects. Defaults to \code{FALSE}.
-This argument does not control the random backend's interactions;
+This argument does not control the interactions of \code{pvca};
 requesting \code{TRUE} with \code{model = "random"} is an error.}
 
-\item{term_order}{For the fixed model, an optional permutation of retained
+\item{term_order}{For \code{model = "fixed"}, an optional permutation of retained
 factor names controlling sequential sums of squares. \code{NULL} uses
 \code{technical_factors} followed by \code{biological_factors}. See \code{calculate_PVCA()}.}
 
 \item{...}{For \code{ProBatchFeatures}, arguments forwarded to each assay's
 default method. The default method accepts \code{add_values = TRUE} to annotate
-bars with rounded weights; other unmatched arguments are ignored.}
+bars with rounded proportions; other unmatched arguments are ignored.}
 
 \item{pbf_name}{Assay name(s) used when \code{data_matrix}
 is a \code{ProBatchFeatures}.}
@@ -143,8 +142,8 @@ that annotates the stacked PVCA plot when \code{stacked_bar = TRUE}; elements
 are joined with newlines.}
 
 \item{sort_stacked}{optional factor name used to order stacked bars when
-\code{stacked_bar = TRUE}; assays are ordered by the explained variance of this
-factor in descending order.}
+\code{stacked_bar = TRUE}; assays are ordered by the proportion of variance that
+this factor explains, in descending order.}
 
 \item{category_order}{optional character vector specifying the category order
 in a stacked PVCA plot.}
@@ -157,7 +156,7 @@ stacked \code{ggplot}; otherwise an arranged plot is returned invisibly. With
 named per-assay \code{plots} is returned.
 }
 \description{
-Plot variance distribution by variable
+Plot the proportion of variance explained by each factor (PVCA)
 }
 \examples{
 data(

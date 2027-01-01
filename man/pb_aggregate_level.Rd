@@ -30,7 +30,7 @@ labels (e.g. protein IDs). Assays stored by \code{\link[=pb_transform]{pb_transf
 }
 \value{
 ProBatchFeatures with an additional aggregated assay appended, or
-\code{object} unchanged for an exact retry.
+\code{object} unchanged for a repeated call.
 }
 \description{
 Summarizes a stored assay with \code{\link[QFeatures:aggregateFeatures]{QFeatures::aggregateFeatures()}} and links
@@ -40,10 +40,10 @@ aggregated non-missing features per sample is kept in the \code{aggcounts}
 entry.
 }
 \details{
-The target \verb{<new_level>::<new_pipeline>} shares the result namespace of
-stored assays and operation-log targets. An exact retry with identical
-data and lineage returns \code{object} unchanged; any other collision is an
-error, so choose a different \code{new_level} or \code{new_pipeline}.
+Repeating a call with identical data and settings returns \code{object}
+unchanged. If another stored or unstored assay already uses the name
+\verb{<new_level>::<new_pipeline>}, the call stops with an error, so choose a
+different \code{new_level} or \code{new_pipeline}.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

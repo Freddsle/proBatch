@@ -13,27 +13,26 @@ pb_eval(object, from, steps, funs = NULL, params_list = NULL)
 
 \item{steps}{character vector, e.g. c("log2","medianNorm","combat")}
 
-\item{funs}{Optional same-length vector or list of functions or registered
-canonical names or aliases (default: \code{steps}).}
+\item{funs}{Optional same-length vector or list of functions, or of main
+names or aliases of registered steps (default: \code{steps}).}
 
 \item{params_list}{list of parameter lists (same length as steps)}
 }
 \value{
 Numeric matrix (features x samples). If a step returns a
-\code{\link[=pb_step_result]{pb_step_result()}}, only its validated \code{data} component is returned;
-artifacts are not persisted by this non-storing API. Every step must
-retain all samples in input order and may return an
-input-ordered feature subset.
+\code{\link[=pb_step_result]{pb_step_result()}}, only its validated \code{data} component is returned; the
+additional results are not stored. Every step must retain all samples in
+input order and may return an input-ordered feature subset.
 }
 \description{
 Evaluate a pipeline and return the matrix, without storing
 }
 \details{
-Before each step is invoked, its input must satisfy
+Before each step is run, its input must satisfy
 \code{\link[=pb_validate_matrix]{pb_validate_matrix()}}, including matrices returned by earlier steps.
-Unnamed or blank identifiers and matrix-like inputs such as \code{DelayedMatrix}
-now cause an error before the method runs. Missing and nonfinite values
-remain subject to the method's own policies.
+Missing, empty, or whitespace-only row or column names and matrix-like
+inputs such as \code{DelayedMatrix} now cause an error before the method runs.
+How missing and nonfinite values are handled depends on the method.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

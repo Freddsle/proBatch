@@ -2,28 +2,28 @@
 % Please edit documentation in R/handle_missing_values.R
 \name{pb_validate_missing_policy}
 \alias{pb_validate_missing_policy}
-\title{Validate canonical missing-value settings without a matrix}
+\title{Validate missing-value settings without a matrix}
 \usage{
 pb_validate_missing_policy(missing = "error", fill_value = NULL)
 }
 \arguments{
 \item{missing}{One character scalar: \code{"error"} (reject missing values),
-\code{"keep"} (retain them), \code{"drop_features"} (remove incomplete feature rows),
-or \code{"fill"} (replace them). Attributes, including names and classes,
-partial names, and legacy inputs are rejected.}
+\code{"keep"} (retain them), \code{"drop_features"} (remove features with missing
+values), or \code{"fill"} (impute a constant). Attributes, including names and
+classes, partial names, and older settings are rejected.}
 
 \item{fill_value}{One finite, non-missing numeric scalar for the \code{"fill"}
-policy; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
+option; \code{NULL} otherwise. Numeric means base R's \code{is.numeric()};
 \code{NA}, \code{NaN}, and infinities are rejected.}
 }
 \value{
-The visible list \code{list(policy = missing, fill_value = fill_value)}.
+A list, \code{list(policy = missing, fill_value = fill_value)}.
 Values are unchanged, including integer/double fill storage and accepted
 numeric attributes (names, classes, and length-one dimensions).
 }
 \description{
 Checks settings without creating or processing a matrix. Invalid settings
-error without coercion; successful validation is silent.
+cause an error and are not converted; successful validation is silent.
 }
 \examples{
 pb_validate_missing_policy()

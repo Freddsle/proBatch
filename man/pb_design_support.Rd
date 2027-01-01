@@ -2,7 +2,7 @@
 % Please edit documentation in R/design_diagnostics.R
 \name{pb_design_support}
 \alias{pb_design_support}
-\title{Diagnose observed support for an exact numeric design}
+\title{Check which contrasts of a design can be estimated for each feature}
 \usage{
 pb_design_support(design, observed, contrasts = NULL)
 }
@@ -12,7 +12,7 @@ Rows are aligned to the sample columns of \code{observed} by identifier.}
 
 \item{observed}{Logical feature-by-sample matrix with unique IDs and no
 missing values. \code{TRUE} means an observed measurement with positive fitting
-weight. The caller owns construction of this mask.}
+weight. You have to build this matrix for your model.}
 
 \item{contrasts}{\code{NULL}, or a named list of finite numeric coefficient
 vectors. Each vector is named by design columns; omitted weights are zero.}
@@ -25,22 +25,24 @@ or a list of \code{global} named logical values and a \code{features} logical ma
 with features in rows and requested contrasts in columns.
 }
 \description{
-Reports rank and estimability without fitting a response or changing the
-supplied model. Partial rank does not imply that every contrast is
-non-estimable. Support concerns the declared fixed design, not uncertainty,
-successful correction, or identifiability of a latent model.
+Reports rank and estimability from the observed values, without fitting a
+response or changing the supplied model. A design that is not of full rank
+can still allow some contrasts to be estimated. The result concerns the
+supplied fixed design, not uncertainty, successful correction, or
+identifiability of a latent model.
 }
 \details{
-Policy \code{observed-design-qr-v2} applies QR rank and relative Euclidean
-null-space estimability tests at \code{1e-7} after centering and scaling each
-design separately. Centering requires a nonzero constant column;
-\code{X_new = X \%*\% T} transforms contrasts to \code{t(T) \%*\% c}. Global diagnostics
-use all samples; feature diagnostics use \code{TRUE} cells. Without observations,
-rank is zero and only zero contrasts are estimable. Results describe the
-supplied mask, including before imputation. Cancellation, underflow,
-overflow and near-threshold decisions limit invariance; variation lost to
-rounding cannot be recovered. Required contrast transformations outside
-numerical range raise an error. A fitting engine's rank can differ.
+Rank and estimability are tested with a relative tolerance of
+\code{1e-7}, after centering and scaling the design of all samples and that of
+each feature separately; \code{policy} names this version of the test.
+Centering requires a nonzero constant column, such as an intercept.
+\code{global} uses all samples, \code{features} only the samples with an observed
+value. Without observations, rank is zero and only zero contrasts are
+estimable. Results describe \code{observed} as supplied, for example before
+imputation. Values close to the tolerance, rounding, cancellation,
+underflow, and overflow can change the result when the design is rescaled,
+and a contrast outside the numerical range causes an error. A fitting
+function such as limma can determine a different rank.
 }
 \examples{
 # Two C/D/E batches; C is the reference condition.
@@ -52,6 +54,6 @@ observed <- matrix(TRUE, 3, 6,
 observed["no_E", c(3, 6)] <- FALSE
 observed["no_C", c(1, 4)] <- FALSE
 support <- pb_design_support(design, observed, list(D_C = c(D = 1)))
-support$features # Both incomplete features have deficient rank.
+support$features # Both features with missing values have deficient rank.
 support$contrasts$features # D-C remains estimable for no_E, but not no_C.
 }

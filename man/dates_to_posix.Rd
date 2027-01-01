@@ -16,8 +16,8 @@ dates_to_posix(
 \arguments{
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{time_column}{name of the column(s) where run date & time are specified.
@@ -34,8 +34,8 @@ See \code{\link{as.POSIXct}} from base R for details}
 \item{locale}{for locale, 'en_US.UTF-8' by default}
 }
 \value{
-sample annotation file with a new column \code{new_time_column} with
-  POSIX-formatted date
+sample annotation data frame with a new column
+  \code{new_time_column} with POSIX-formatted date
 }
 \description{
 convert date/time column of sample_annotation to POSIX format required to

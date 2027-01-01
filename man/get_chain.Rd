@@ -2,7 +2,7 @@
 % Please edit documentation in R/ProBatchFeatures.R
 \name{get_chain}
 \alias{get_chain}
-\title{Retrieve operation chain as vector or single string
+\title{Retrieve the processing steps as vector or single string
 "combat_on_mediannorm_on_log"}
 \usage{
 get_chain(object, as_string = FALSE, assay = NULL)
@@ -10,32 +10,31 @@ get_chain(object, as_string = FALSE, assay = NULL)
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{as_string}{logical(1). if \code{TRUE} returns the chain as a single string
+\item{as_string}{logical(1). if \code{TRUE} returns the steps as a single string
 of the form \code{"combat_on_mediannorm_on_log"}.}
 
-\item{assay}{Optional assay identifier. When supplied, derive that assay's
-lineage from operation-log edges, as \code{\link[=pb_assay_lineage]{pb_assay_lineage()}} does. When
-\code{NULL}, return the legacy global \code{chain} slot.}
+\item{assay}{Optional assay name. When supplied, return the steps of that
+assay's processing history, as \code{\link[=pb_assay_lineage]{pb_assay_lineage()}} does. When \code{NULL},
+return the steps recorded for all assays together (the \code{chain} slot).}
 }
 \value{
-Character vector or string describing the processing chain.
+Character vector or string with the processing steps.
 }
 \description{
-Retrieve operation chain as vector or single string
+Retrieve the processing steps as vector or single string
 "combat_on_mediannorm_on_log"
 }
 \details{
-Logged lineage is validated before a chain is returned. Ambiguous
-or cyclic lineage causes an error, including when \code{assay = NULL}.
+The recorded history is checked before the steps are returned. A
+contradictory history causes an error, including when \code{assay = NULL}.
 
-An assay's chain covers its complete lineage across levels, including
-level-changing steps such as \verb{add_level(protein)_byVar} from
-\code{\link[=pb_add_level]{pb_add_level()}} or \code{aggregate_ProteinID} from \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}.
-It includes the assay's own in-place operations, but not subset records
-(\link{ProBatchFeatures-subset}). An ancestor's in-place
-operations are included only if they were logged before the next assay of
-the lineage was derived from that ancestor, because later ones did not
-change the assay's data.
+The steps of an assay cover its complete history across levels, including
+steps that change the feature level, such as \verb{add_level(protein)_byVar}
+from \code{\link[=pb_add_level]{pb_add_level()}} or \code{aggregate_ProteinID} from \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}.
+They include the assay's own in-place operations, but not subset records
+(\link{ProBatchFeatures-subset}). In-place operations on a source assay are
+included only if they were recorded before the next assay was derived from
+that source, because later ones did not change the assay's data.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

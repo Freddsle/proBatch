@@ -48,8 +48,8 @@
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -71,8 +71,8 @@ indices for x and y axes.}
 
 \item{fill_the_missing}{Missing-value handling shared by PCA, t-SNE, and
 UMAP. A finite numeric scalar replaces missing values and defaults to
-\code{-1}; \code{NULL} or \code{FALSE} removes incomplete features. The
-function warns before applying either non-error handling path.}
+\code{-1}; \code{NULL} or \code{FALSE} removes features with missing
+values. The function warns in both cases.}
 
 \item{color_scheme}{a named vector of colors to map to \code{batch_col},
 names corresponding to the levels of the factor. For continuous variables,
@@ -88,8 +88,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme_name}{Plot theme name. Only \code{"classic"} is currently
 implemented; use \code{NULL} for the default ggplot theme.}
@@ -102,8 +102,8 @@ implemented; use \code{NULL} for the default ggplot theme.}
 
 \item{marginal_density}{Logical or a single column name. If \code{TRUE}, add
 marginal density plots grouped by \code{color_by}. If a column name is
-provided, densities are grouped by that column. Numeric-like grouping
-columns fall back to pooled marginals.}
+provided, densities are grouped by that column. For numeric-like grouping
+columns, one density of all samples is drawn.}
 
 \item{x_nPC}{Optional integer PC index for the x axis.
 Use together with \code{y_nPC} to override \code{PC_to_plot}.}

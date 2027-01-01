@@ -2,7 +2,7 @@
 % Please edit documentation in R/CV_calculation.R
 \name{calculate_feature_CV}
 \alias{calculate_feature_CV}
-\title{Calculate CV distribution for each feature}
+\title{Calculate the CV of each feature across replicates}
 \usage{
 calculate_feature_CV(
   df_long,
@@ -44,13 +44,13 @@ internally for consistency.}
 batch comparison (or other, non-batch factor to be mapped to color in plots).}
 
 \item{biospecimen_id_col}{column in \code{sample_annotation}
-that defines a unique bio ID, which is usually a combination
-of conditions or groups.
+with the ID of the biological sample; its technical replicates
+share this ID.
  Tip: if such ID is absent, but can be defined from several columns, create
  new \code{biospecimen_id} column}
 
-\item{unlog}{(logical) whether to reverse log
-transformation of the original data}
+\item{unlog}{(logical) whether to back-transform log intensities to the
+original scale}
 
 \item{log_base}{base of the logarithm for transformation}
 
@@ -60,7 +60,7 @@ transformation of the original data}
 object. If `NULL`, [pb_current_assay()] is used.}
 }
 \value{
-data frame with replicate-level CV values:
+data frame with one CV per feature and biological sample:
   \itemize{
   \item \code{CV_total}: per \code{feature_id_col} and
   \code{biospecimen_id_col} (and per \code{Step}, if present),
@@ -69,7 +69,7 @@ data frame with replicate-level CV values:
   }
 }
 \description{
-Calculate CV distribution for each feature
+Calculate the CV of each feature across replicates
 }
 \examples{
 data(

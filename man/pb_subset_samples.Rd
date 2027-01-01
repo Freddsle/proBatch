@@ -23,7 +23,7 @@ filtering. Defaults to \code{sample_id_col}.}
 
 \item{subset_values}{Values to retain from \code{subset_by}.}
 
-\item{force}{If \code{TRUE}, remove the virtual assays the subset would
+\item{force}{If \code{TRUE}, remove the unstored assays the subset would
 invalidate, and the assays derived from them, instead of failing; see
 \code{\link[=pb_filterNA]{pb_filterNA()}}. Default: \code{FALSE}.}
 }
@@ -31,9 +31,8 @@ invalidate, and the assays derived from them, instead of failing; see
 A \code{ProBatchFeatures} object restricted to the selected samples.
 }
 \description{
-Resolve sample metadata from \code{colData(object)}, build a column mask, and
-delegate to the subclass-preserving \code{[} method so every
-assay is subset consistently.
+Keeps the samples that have the given values in one column of
+\code{colData(object)}, in every assay.
 }
 \details{
 The samples kept in each changed assay are recorded in the

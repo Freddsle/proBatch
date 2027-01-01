@@ -2,22 +2,22 @@
 % Please edit documentation in R/registry.R
 \name{pb_has_step}
 \alias{pb_has_step}
-\title{Test whether a transformation step is registered or available}
+\title{Test whether a processing step is registered or available}
 \usage{
 pb_has_step(name, available = FALSE)
 }
 \arguments{
-\item{name}{One canonical step name or alias.}
+\item{name}{One main step name or alias.}
 
 \item{available}{Logical scalar. If \code{FALSE}, test registration only. If
-\code{TRUE}, also require any recorded provider to be loaded and all declared
-requirements to be available.}
+\code{TRUE}, also require that the package that supplies the step, if any, is
+loaded and that all packages it needs are installed.}
 }
 \value{
 A logical scalar.
 }
 \description{
-Canonical names and aliases resolve to the same registration.
+The main name and the aliases of a step give the same result.
 }
 \examples{
 pb_has_step("medianNorm")

@@ -24,15 +24,14 @@ plot_corr_matrix(
 \arguments{
 \item{corr_matrix}{square correlation matrix}
 
-\item{annotation}{data frame with \code{peptide_annotation} for protein
-correlation heatmap or \code{sample_annotation} for
-sample correlation heatmap}
+\item{annotation}{data frame describing the items in \code{corr_matrix}:
+\code{sample_annotation} for samples, or a feature annotation, such as
+\code{peptide_annotation}, for peptides or proteins}
 
-\item{annotation_id_col}{\code{feature_id_col} for
-  protein correlation heatmap
-or \code{sample_id_col} for sample correlation heatmap}
+\item{annotation_id_col}{column in \code{annotation} with the row and
+column names of \code{corr_matrix}}
 
-\item{factors_to_plot}{vector of technical and biological covariates to be
+\item{factors_to_plot}{vector of technical and biological factors to be
 plotted in this diagnostic plot (assumed to be present in
 \code{sample_annotation})}
 
@@ -56,8 +55,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{...}{parameters for the \code{\link[pheatmap]{pheatmap}} visualisation,
 for details see examples and help to corresponding functions}
@@ -71,7 +70,7 @@ with <100 items. With >50 samples and ~10 replicate pairs distribution plots
 may be more informative.
 }
 \details{
-Plot correlation of selected  samples or peptides
+Plot correlation of selected samples, peptides, or proteins
 }
 \examples{
 data("example_proteome_matrix", package = "proBatch")

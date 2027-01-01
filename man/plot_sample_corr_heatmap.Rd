@@ -46,7 +46,7 @@ Supply it for matrix input when annotation tracks are requested. For
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
 where the filenames (colnames of the \code{data_matrix} are found).}
 
-\item{factors_to_plot}{vector of technical and biological covariates to be
+\item{factors_to_plot}{vector of technical and biological factors to be
 plotted in this diagnostic plot (assumed to be present in
 \code{sample_annotation})}
 
@@ -76,8 +76,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{pbf_name}{Assay name(s) used when `data_matrix` is a
 `ProBatchFeatures` object. If `NULL`, all assays are plotted.}

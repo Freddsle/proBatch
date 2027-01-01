@@ -2,7 +2,7 @@
 % Please edit documentation in R/correct_batch_effects.R
 \name{center_feature_batch}
 \alias{center_feature_batch}
-\title{Center features per-batch by median/mean (unified)}
+\title{Center features per-batch by median/mean}
 \usage{
 center_feature_batch(
   x,
@@ -25,13 +25,13 @@ samples in columns), depending on \code{format}.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{format}{One of \code{"long"} or \code{"wide"}. \code{"long"} expects a data.frame
 with columns \code{sample_id_col}, \code{feature_id_col}, \code{measure_col}. \code{"wide"}
-expects a numeric matrix and uses \code{matrix_to_long()} / \code{long_to_matrix()}.}
+expects a numeric matrix.}
 
 \item{stat}{One of \code{"medians"} or \code{"means"}. Aliases \code{"median"}/\code{"mean"}
 are accepted.}
@@ -55,7 +55,8 @@ internally for consistency.}
 format, ignored for wide.}
 
 \item{no_fit_imputed}{If \code{TRUE} and \code{qual_col} is provided, imputed values
-are masked during location estimation (original values remain unchanged).}
+are left out when medians or means are calculated (original values remain
+unchanged).}
 
 \item{qual_col, qual_value}{Column and value that flag imputed entries.}
 }
@@ -65,11 +66,11 @@ If \code{format = "long"}, a data.frame; if \code{format = "wide"}, a matrix.
 \description{
 Centers each feature \emph{within each batch} to the global
 location (median/mean) of that feature. Works for long-data
-frames and wide matrices.
+frames and wide matrices. For a \code{ProBatchFeatures} object, use the steps
+\code{"centerFeatureMedians"} and \code{"centerFeatureMeans"} in \code{\link[=pb_transform]{pb_transform()}}.
 }
 \details{
-For \code{"wide"}, conversion uses \code{matrix_to_long()} / \code{long_to_matrix()}. For
-\code{"long"}, the function adds \code{"preBatchCorr_[measure_col]"}
+For \code{"long"}, the function adds \code{"preBatchCorr_[measure_col]"}
 and the diagnostic columns:
 \itemize{
 \item for medians: \code{median_batch}, \code{median_global}, \code{diff_medians}

@@ -15,8 +15,8 @@ summarize_design(
 \arguments{
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{batch_col}{column in \code{sample_annotation} that should be used for
@@ -31,7 +31,8 @@ the primary biological condition.}
 }
 \value{
 A list with design diagnostics: \code{design_matrix_dim},
-  \code{rank}, \code{deficiency}, \code{kappa}, \code{aliased_terms},
+  \code{rank}, \code{deficiency} (number of coefficients that cannot be
+  estimated), \code{kappa} (condition number), \code{aliased_terms},
   \code{flagged_covariates}, and \code{notes}. The object has class
   \code{"pb_design_summary"}.
 }

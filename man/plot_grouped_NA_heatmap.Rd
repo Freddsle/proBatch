@@ -104,38 +104,38 @@ arranged grob is returned invisibly when `draw = TRUE`.}
 \item{main}{Optional title passed to
 [pheatmap::pheatmap()] for single assays.}
 
-\item{force_binarization}{Optional threshold used to binarize grouped
-observed fractions. Use `FALSE` (default) to retain fractions, `TRUE` to
-use `0.5`, or a single numeric value in `[0, 1]` to mark group cells with
-observed fraction greater than or equal to the threshold as present and
-lower values as missing.}
+\item{force_binarization}{Optional threshold used to binarize the proportions
+of observed values. Use `FALSE` (default) to retain proportions, `TRUE` to
+use `0.5`, or a single numeric value in `[0, 1]` to mark group cells with a
+proportion greater than or equal to the threshold as present and lower
+values as missing.}
 
 \item{color_scheme}{Colours of the `color_by` annotation: `"brewer"`
 (default), a vector of colours named by the values of `color_by`, or a
 named list such as returned by [sample_annotation_to_colors()].}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
-`NULL`, the most recent assay returned by [pb_current_assay()] is used.
-Only used by the `ProBatchFeatures` method.}
+`NULL`, all stored assays are plotted. Only used by the
+`ProBatchFeatures` method.}
 
 \item{nrow, ncol}{Integers controlling the layout when multiple assays are
 plotted. If both are `NULL`, a roughly square layout
 is chosen automatically.}
 
 \item{use_subset}{Logical; for `ProBatchFeatures` inputs, randomly subset
-assays over 5000 rows. All sample columns are retained so grouped
-fractions and group sizes remain exact.}
+assays over 5000 rows. All sample columns are retained so proportions and
+group sizes remain exact.}
 }
 \value{
 For a single assay the returned value is the `pheatmap` object. When
   multiple assays are requested a list is returned invisibly with elements
   `grob` (the arranged heatmaps) and `heatmaps` (individual `pheatmap`
-  objects). Assays without incomplete group-level patterns
-  are skipped with a warning.
+  objects). Assays without missing values, or with none left after
+  `force_binarization`, are skipped with a warning.
 }
 \description{
 Visualise assay missingness after collapsing samples into groups defined by
-one or more metadata columns. Each heatmap cell stores the fraction of
+one or more metadata columns. Each heatmap cell stores the proportion of
 samples in the group with an observed value. The annotation bar mirrors the
 grouping variables, so multiple `color_by` columns appear as
 multiple annotation tracks.

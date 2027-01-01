@@ -14,12 +14,13 @@ pb_validate_design(design, required)
 \value{
 The matrix with rows aligned to \code{required}, retaining numeric storage
 and column names/order. Missing or extra rows cause an error. No conversion,
-column renaming, rank check, scientific encoding, or \code{NULL} handling occurs.
+column renaming, rank check, coding of factors as numbers, or \code{NULL}
+handling occurs.
 }
 \description{
 Requires a finite, nonempty numeric matrix with unique, non-missing,
 nonempty row and column identifiers. Whitespace is literal, as in
-\code{\link[=pb_match_identifiers]{pb_match_identifiers()}}; callers may impose stricter blank checks.
+\code{\link[=pb_match_identifiers]{pb_match_identifiers()}}; check for whitespace-only names yourself if needed.
 }
 \examples{
 design <- matrix(1:2, ncol = 1, dimnames = list(c("s1", "s2"), "covariate"))

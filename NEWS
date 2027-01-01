@@ -7,8 +7,13 @@ NEW FEATURES
       fill NA with a constant or a fraction of the observed minimum. For log
       data, set log_base, which must be greater than 1.
 
+    o Added the steps centerFeatureMedians and centerFeatureMeans, so that
+      pb_transform() can run, store, and log the centering of features within
+      batches.
+
     o pb_design_support() and correct_with_removeBatchEffect(details = TRUE)
-      report which contrasts the observed values of each feature can estimate.
+      report which contrasts can be estimated from the observed values of each
+      feature.
 
     o calculate_PVCA(), prepare_PVCA_df(), and plot_PVCA() accept
       model = "fixed" for fixed-effects PVCA. The default is still "random".
@@ -21,30 +26,38 @@ NEW FEATURES
       label_samples = FALSE, dendrograms have a key for their color bars, and
       missing-value heatmaps accept color_scheme.
 
+    o plot_NA_upset() counts the features detected in each combination of sample
+      groups, such as batches. It needs the optional package ggupset.
+
 SIGNIFICANT USER-VISIBLE CHANGES
 
     o pb_transform(), pb_eval(), and pb_apply_matrix_method() now need numeric
-      matrices with unique, nonblank row and column names. Convert delayed
-      matrices first.
+      matrices with unique row and column names that are not empty or only
+      whitespace. Convert delayed matrices first.
 
-    o Missing-value policies must be plain strings without attributes, which
+    o Missing-value options must be plain strings without attributes, which
       pb_validate_missing_policy() checks. With "keep", ComBat now stops if a
       feature has fewer than two observed values in a batch (one with
       mean.only = TRUE).
 
-    o Virtual (unstored) assays can no longer be recomputed after their source
-      was subset or changed in place. pb_zeroIsNA(), pb_infIsNA(), in-place NA
-      filters, and pb_subset_samples() stop before such a change. Store the
-      virtual assays first, or set force = TRUE to remove them.
+    o Unstored assays can no longer be recomputed after their source was subset
+      or changed in place. pb_zeroIsNA(), pb_infIsNA(), in-place NA filters, and
+      pb_subset_samples() stop before such a change. Store the unstored assays
+      first, or set force = TRUE to remove them.
 
-    o Subsets are logged as subset_features and subset_samples, and custom steps
-      cannot use these names. pb_subset_samples() stops if no sample matches.
+    o Subsets are recorded as subset_features and subset_samples, and custom
+      steps cannot use these names. pb_subset_samples() stops if no sample
+      matches.
 
     o pb_pipeline_name() covers only the steps on the assay's own level. Use
       get_chain() or the new pb_assay_lineage() to see all steps.
 
     o For ProBatchFeatures, plot_boxplot() and plot_sample_mean() now read the
       first unnamed extra argument as label_samples. Pass extra ones by name.
+
+    o For ProBatchFeatures, plot_grouped_NA_heatmap() and the plot_NA_*()
+      functions now plot all stored assays if pbf_name is NULL. To plot only the
+      last one, as before, set pbf_name = pb_current_assay(object).
 
     o plot_TSNE() needs at least four samples per assay, and proBatch needs
       ggplot2 3.5.0 or later.
@@ -67,7 +80,40 @@ BUG FIXES
       and transformed assays keep the feature annotation that it needs.
 
     o Selecting features by name keeps the ProBatchFeatures class and its log.
-      Lineage views omit changes made to a source after the assay was derived.
+      The processing history of an assay omits changes made to its source after
+      the assay was derived.
+
+    o pb_transform() and pb_add_level() can store results of an assay that has
+      fewer samples than the object.
+
+    o pb_transform() and pb_eval() no longer stop with an unrelated error if a
+      step function has a sample_id_col argument without a default.
+
+    o pb_transform() refuses a final_name that equals the source assay also if
+      it has a names attribute.
+
+    o as_ProBatchFeatures() and ProBatchFeatures() stop if the sample annotation
+      lists a sample twice. Before, the assays used the first row. A DataFrame
+      without row names is refused if sample_id_col is NULL.
+
+    o Annotation columns removed from colData(object) no longer return when a
+      proBatch function or object[[assay]] <- value adds or replaces an assay.
+
+    o subsetByRow() returns a valid ProBatchFeatures object, so results can be
+      stored after it.
+
+    o A step result changed by pb_zeroIsNA() or pb_infIsNA() can be recomputed
+      after it is dropped from the object.
+
+    o Median and mean centering no longer stop with an error if qual_col is set.
+      Flagged values are left out of the medians and means.
+
+    o Median and mean centering stop if the batch column or the feature ID
+      column is not found. Before, they returned uncorrected data or centered
+      all features as one.
+
+    o Mean centering returns NA for a feature without values in a batch, as
+      median centering does. Before, it returned NaN, which imputation rejects.
 
     o normalize_data_df() log-transforms measure_col and keeps custom feature
       IDs. Median normalization without quality flags warns and uses all values.

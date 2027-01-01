@@ -4,7 +4,7 @@
 \alias{metadata_column_summary}
 \alias{metadata_column_summary.default}
 \alias{metadata_column_summary.ProBatchFeatures}
-\title{Summarise metadata column cardinality and missingness}
+\title{Summarise the number of distinct and missing values per metadata column}
 \usage{
 metadata_column_summary(x, ...)
 
@@ -25,8 +25,7 @@ metadata_column_summary(x, ...)
 \item{...}{Additional arguments passed to specific methods.}
 
 \item{sort}{Logical flag indicating whether to order the resulting table by
-descending `pct_NA` and then ascending `n_unique`. Defaults to `TRUE` to
-mirror console usage in batch diagnostics.}
+descending `pct_NA` and then ascending `n_unique`. Defaults to `TRUE`.}
 
 \item{component}{Character string selecting which part of the object to
 inspect. Defaults to sample metadata (`"colData"`); use `"rowData"` to

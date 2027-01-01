@@ -2,41 +2,42 @@
 % Please edit documentation in R/ProBatchFeatures.R
 \name{pb_assay_lineage}
 \alias{pb_assay_lineage}
-\title{Retrieve resolved operation-log lineage for one assay}
+\title{Retrieve the processing history of one assay}
 \usage{
 pb_assay_lineage(object, assay = NULL)
 }
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{assay}{One non-missing, non-empty character assay identifier. \code{NULL}
-selects the current stored assay. Explicit names may identify stored
-assays, virtual targets, or origins in the operation log. Unknown names
-and a missing current assay cause an error.}
+\item{assay}{One non-missing, non-empty assay name. \code{NULL} selects the
+current stored assay. Explicit names may refer to stored assays, unstored
+assays, or source assays in the operation log. Unknown names and a missing
+current assay cause an error.}
 }
 \value{
-A list with \code{root}, the root assay identifier, and \code{operations}, an
+A list with \code{root}, the name of the first assay, and \code{operations}, an
 \code{S4Vectors::DataFrame} with columns \code{step}, \code{fun}, \code{from}, \code{to}, \code{params},
-and \code{pkg}. Parameter lists and recorded identities are preserved;
+and \code{pkg}. Names and parameter lists are returned as recorded;
 timestamps and row names are omitted. An assay with no recorded operations
 returns itself as \code{root} and a zero-row \code{operations} with the same columns.
 }
 \description{
-Returns the selected assay's recorded operations in order from its lineage
-root to the assay, including level-changing operations such as those of
-\code{\link[=pb_add_level]{pb_add_level()}} and \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}. The traversal uses the same
-parent, duplicate-edge, and cycle rules as \code{\link[=get_chain]{get_chain()}}. In-place
-operations are included after their node's parent operation, in log order,
-with identical stable edges included only once. An ancestor's in-place
-operation is included only if it was logged before the next assay of the
-lineage was derived from that ancestor; later ones never reached the
-selected assay's data. Subset records (\link{ProBatchFeatures-subset}) are
-omitted. Ambiguous parent origins or cyclic lineage cause an error.
+Returns the recorded operations that led to the selected assay, in order from
+the first assay of its history, including operations that change the feature
+level, such as \code{\link[=pb_add_level]{pb_add_level()}} and \code{\link[=pb_aggregate_level]{pb_aggregate_level()}}. \code{\link[=get_chain]{get_chain()}}
+follows the same rules. In-place operations are listed after the operation
+that created their assay, in the order in which they were recorded; identical
+records are listed only once. An in-place operation on a source assay is
+included only if it was recorded before the next assay was derived from that
+source; later ones never reached the selected assay's data. Subset records
+(\link{ProBatchFeatures-subset}) are omitted. A contradictory history, with
+different origins recorded for one assay or assays derived from each other,
+causes an error.
 }
 \details{
-This accessor reads metadata only. It does not replay transformations,
-require registered or available providers, or modify \code{object}. A recorded
-root need not still be stored in the object.
+This function reads only the recorded history. It does not recompute assays,
+need the packages that supplied the steps, or modify \code{object}. The first
+assay need not still be stored in the object.
 }
 \examples{
 input <- matrix(

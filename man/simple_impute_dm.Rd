@@ -36,8 +36,9 @@ for \code{method = "constant"}.}
 half-minimum and \code{1} the plain minimum. Ignored for
 \code{method = "constant"}.}
 
-\item{log_base}{\code{NULL} for raw values, or one finite log base greater than 1
-for already log-transformed values. Only used with \code{method = "minimum"}.}
+\item{log_base}{\code{NULL} for values on the original (not log) scale, or one
+finite log base greater than 1 for already log-transformed values. Only
+used with \code{method = "minimum"}.}
 
 \item{cap_quantile}{Optional cap probability in \verb{(0, 1)}, supplied together
 with \code{cap_scope}. Only used with \code{method = "minimum"}.}
@@ -50,25 +51,25 @@ for the cap. The default is R's type 7. Ignored for
 \code{method = "constant"}.}
 
 \item{details}{One logical value. \code{FALSE} returns the imputed matrix;
-\code{TRUE} returns a \code{\link[=pb_step_result]{pb_step_result()}} with the artifacts described above.}
+\code{TRUE} returns a \code{\link[=pb_step_result]{pb_step_result()}} with the details described above.}
 }
 \value{
-The imputed numeric matrix with unchanged observed values,
-dimnames, and order, or a \code{\link[=pb_step_result]{pb_step_result()}} carrying it when
-\code{details = TRUE}. Complete input is returned with unchanged data.
-Integer inputs retain integer storage for integer fills; double fills
-can promote the result to double.
+The imputed numeric matrix with unchanged observed values, dimnames,
+and order, or a \code{\link[=pb_step_result]{pb_step_result()}} carrying it when \code{details = TRUE}.
+Complete input is returned with unchanged data. Integer inputs retain
+integer storage for integer fill values; other fill values can promote the
+result to double.
 }
 \description{
 Replaces \code{NA} with a constant or a fraction of an observed minimum,
-optionally capped at an observed quantile. The registered Core steps
+optionally capped at an observed quantile. The registered proBatch steps
 \code{"imputeConstant"} and \code{"imputeMinimum"} use this implementation without
 random noise or fallback rules.
 }
 \section{Scale convention}{
 
 With \code{log_base = NULL}, the fill is \code{fraction * minimum}; a non-positive
-raw-scale minimum is an error. With \code{log_base = b}, the fill is
+minimum is an error. With \code{log_base = b}, the fill is
 \code{minimum + log(fraction, base = b)}, so \code{log_base = 2} and
 \code{fraction = 0.5} give \code{minimum - 1}. Quantile caps use the supplied scale.
 Log bases must be greater than 1 so that a fraction below 1 lowers the
@@ -85,17 +86,17 @@ or \code{scope = "sample"} with \code{cap_scope = "global"}.
 
 \section{Missing values}{
 
-Only \code{NA} is missing. \code{NaN} and infinite cells cause errors reporting
-their count and the first affected \code{feature/sample} cells. A feature or
+Only \code{NA} is missing. \code{NaN} and infinite values cause errors reporting
+their count and the first affected \code{feature/sample} pairs. A feature or
 sample without observed values causes an error when its minimum or cap
 is needed. The registered steps keep missing input and do not accept
 \code{fill_the_missing}. Use \code{missing = "keep"} with \code{\link[=pb_apply_matrix_method]{pb_apply_matrix_method()}}.
 }
 
-\section{Provenance}{
+\section{Returned details}{
 
 With \code{details = TRUE}, a \code{\link[=pb_step_result]{pb_step_result()}} contains the imputed matrix
-in \code{data} and these \code{artifacts}, in order:
+in \code{data} and these additional results in \code{artifacts}, in order:
 \itemize{
 \item \code{fill_values}: the uncapped rule values, named by feature for
 \code{scope = "feature"}, by sample for \code{scope = "sample"}, and one unnamed
@@ -104,15 +105,15 @@ value for \code{scope = "global"} or \code{method = "constant"};
 \code{cap_scope = "global"}, \code{NULL} without a cap;
 \item \code{imputed}: a logical matrix with the input dimensions and dimnames,
 \code{TRUE} where a value was filled;
-\item \code{n_imputed}: the number of filled cells;
+\item \code{n_imputed}: the number of imputed values;
 \item \code{settings}: the \code{method}, \code{value}, \code{scope}, \code{fraction}, \code{log_base},
 \code{cap_quantile}, \code{cap_scope}, and \code{quantile_type}. Minimum-only settings
 are \code{NULL} for the constant rule; \code{value} is \code{NULL} for the minimum rule.
 }
 
-Registered steps always return this structured result. \code{\link[=pb_transform]{pb_transform()}}
-records the parameters and lineage; \code{\link[=pb_step_artifacts]{pb_step_artifacts()}} retrieves the
-artifacts from a stored assay.
+Registered steps always return these details. \code{\link[=pb_transform]{pb_transform()}}
+records the parameters and the processing history; \code{\link[=pb_step_artifacts]{pb_step_artifacts()}}
+retrieves the details of a stored assay.
 }
 
 \examples{

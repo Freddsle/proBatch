@@ -4,7 +4,7 @@
 \alias{plot_NA_frequency}
 \alias{plot_NA_frequency.default}
 \alias{plot_NA_frequency.ProBatchFeatures}
-\title{Plot missing-value frequency distribution}
+\title{Plot in how many samples each feature is observed}
 \usage{
 plot_NA_frequency(x, ...)
 
@@ -28,13 +28,13 @@ input (including `SummarizedExperiment`).}
 
 \item{...}{Additional arguments are currently ignored.}
 
-\item{show_percent}{Logical; display percentages instead of raw counts.}
+\item{show_percent}{Logical; display percentages instead of feature numbers.}
 
 \item{fill}{Colour used for the columns in the frequency plot.}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
-`NULL`, the most recent assay returned by [pb_current_assay()] is used.
-Only used by the `ProBatchFeatures` method.}
+`NULL`, all stored assays are plotted. Only used by the
+`ProBatchFeatures` method.}
 
 \item{nrow, ncol}{Integers controlling the layout when multiple assays are
 plotted. If both are `NULL`, a roughly square layout
@@ -44,7 +44,7 @@ is chosen automatically.}
 assays.}
 }
 \value{
-A `ggplot` object showing the frequency distribution.
+A `ggplot` object showing this distribution.
 }
 \description{
 Display how many features are observed in a given number of samples.

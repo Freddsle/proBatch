@@ -2,36 +2,37 @@
 % Please edit documentation in R/ProBatchFeatures.R
 \name{pb_assay_matrix}
 \alias{pb_assay_matrix}
-\title{Convenience accessor for stored or virtual assay matrices}
+\title{Extract the matrix of a stored or unstored assay}
 \usage{
 pb_assay_matrix(object, assay = NULL, name = "intensity", strict = FALSE)
 }
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{assay}{Assay identifier to extract; defaults to the current assay.}
+\item{assay}{Assay name; defaults to the current assay.}
 
-\item{name}{Assay entry to read from the underlying \code{SummarizedExperiment}.}
+\item{name}{Name of the matrix to read from the underlying
+\code{SummarizedExperiment}.}
 
 \item{strict}{Logical; if \code{TRUE}, apply \code{\link[=pb_validate_matrix]{pb_validate_matrix()}} to the
-extracted or replayed value without coercion. The default preserves
+extracted or recomputed matrix without coercion. The default preserves
 matrix-like storage and assays with unnamed features.}
 }
 \value{
 Assay data with features in rows and samples in columns. In-memory
 assays return a matrix; HDF5-backed assays may return a \code{DelayedMatrix}.
 With \code{strict = TRUE}, returns a numeric matrix with nonempty dimensions
-and unique, non-missing, nonblank identifiers on both axes. \code{NA} and
-nonfinite values are allowed; a \code{DelayedMatrix} fails strict validation.
+and unique row and column names that are not missing, empty, or only
+whitespace. \code{NA} and nonfinite values are allowed; a \code{DelayedMatrix} fails
+strict validation.
 }
 \description{
-Stored assays are read directly. A virtual target recorded in the operation
-log is replayed through its recorded canonical step and provider; replay
-fails with guidance if that provider is no longer registered or available.
-Replay also fails if the stored assay it starts from was changed in place
-or subset after the virtual target was derived from it, because the stored
-data no longer match the recorded lineage. Ambiguous or cyclic
-operation-log lineage also causes an error.
+Stored assays are read directly. An unstored assay is recomputed with its
+recorded steps; this fails with guidance if a step is no longer registered or
+available. It also fails if the stored assay from which the unstored assay
+was derived was later changed in place or subset, because the stored data no
+longer match the recorded history. A contradictory history also causes an
+error.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

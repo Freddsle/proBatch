@@ -52,10 +52,11 @@ takes precedence over \code{plot_title}.}
 categories in the stacked plot.}
 }
 \value{
-A \code{ggplot} object showing the stacked PVCA weights.
+A \code{ggplot} object showing the stacked proportions of variance
+explained.
 }
 \description{
-When PVCA analysis has been run previously and the aggregated weights were
+When PVCA analysis has been run previously and the aggregated results were
 written to disk (one \code{PVCA_results_aggregated.csv} per assay), this helper
 rebuilds the stacked bar summary without rerunning the analysis.
 }

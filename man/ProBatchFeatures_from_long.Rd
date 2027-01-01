@@ -25,7 +25,8 @@ ProBatchFeatures_from_long(
 
 \item{measure_col}{Column with the measured intensity values.}
 
-\item{level}{Character label describing the biological level of the assay.}
+\item{level}{Character label for the feature level of the assay, such as
+precursor, peptide, or protein.}
 
 \item{name}{Optional non-missing, non-empty pipeline or full assay name;
 defaults to \verb{<level>::raw} when missing.}

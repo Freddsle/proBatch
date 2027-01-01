@@ -2,7 +2,7 @@
 % Please edit documentation in R/registry.R
 \name{pb_register_step}
 \alias{pb_register_step}
-\title{Register a provider-neutral transformation step}
+\title{Register a processing step}
 \usage{
 pb_register_step(
   name,
@@ -15,21 +15,21 @@ pb_register_step(
 )
 }
 \arguments{
-\item{name}{One non-missing, non-empty canonical step name. The names
+\item{name}{One non-missing, non-empty main step name. The names
 \code{"subset_features"} and \code{"subset_samples"} are reserved, also as aliases.}
 
 \item{fun}{Function implementing the step. It receives a numeric matrix as
 its first argument and may declare a \code{sample_annotation} argument. It must
 return a numeric matrix or a \code{\link[=pb_step_result]{pb_step_result()}}.}
 
-\item{package}{Optional provider package name. When omitted, the function
-environment is used to infer a provider without loading a package.
-Functions without a package namespace are ordinary user registrations.}
+\item{package}{Optional name of the package that supplies the step. When
+omitted, it is taken from the function environment without loading a
+package. Functions defined outside a package are recorded without one.}
 
 \item{kind}{One non-missing, non-empty step-kind label.}
 
 \item{requires}{Character vector naming packages required when the step is
-invoked.}
+run.}
 
 \item{aliases}{Character vector of alternative names for \code{name}.}
 
@@ -39,13 +39,12 @@ invoked.}
 \code{TRUE}, invisibly.
 }
 \description{
-Registers one canonical step and optional aliases for use by
-\code{\link[=pb_transform]{pb_transform()}}, \code{\link[=pb_eval]{pb_eval()}}, and \code{\link[=pb_apply_matrix_method]{pb_apply_matrix_method()}}. Registration
-records metadata only: it does not install, load, or probe a provider or any
-optional engine. Repeating an identical registration is a no-op. A different
-registration that collides with an existing canonical name or alias is
-rejected; refresh a provider with \code{\link[=pb_unregister_steps]{pb_unregister_steps()}}
-followed by registration.
+Registers one step and optional aliases for use by \code{\link[=pb_transform]{pb_transform()}},
+\code{\link[=pb_eval]{pb_eval()}}, and \code{\link[=pb_apply_matrix_method]{pb_apply_matrix_method()}}. The step is only recorded:
+packages that it needs are not installed, loaded, or checked. Registering the
+same step again has no effect. A different step whose name or alias is
+already in use causes an error; to replace the steps of a package, remove
+them with \code{\link[=pb_unregister_steps]{pb_unregister_steps()}} first.
 }
 \examples{
 # Shared setup for ProBatchFeatures documentation examples -----------------

@@ -32,24 +32,23 @@ pb_add_level(
 \item{to_pipeline}{Pipeline name of the new assay. Defaults to the pipeline
 of \code{from}, with a message if that is not \code{"raw"}.}
 
-\item{name}{Optional final assay name override in
-\verb{<level>::<pipeline>} form. Stored assays and virtual operation-log
-targets share one result namespace. A stored-assay collision is accepted
-only for an exact idempotent retry with identical data, parent, mapping,
-and stable lineage origin; virtual-target collisions are rejected.}
+\item{name}{Optional name of the new assay in \verb{<level>::<pipeline>} form. A
+name that a stored assay already uses is accepted only if the call repeats
+the one that created that assay, with identical data, source assay, and
+mapping. The name of an unstored assay causes an error.}
 
 \item{mapping_df}{Data frame mapping \code{from} IDs to \code{to} IDs. Required only
-when source and target row identifiers are not identical one-to-one.}
+when the feature IDs of the two levels are not identical one-to-one.}
 
-\item{from_id}{Source-ID column in \code{mapping_df} (for example,
-\code{"Precursor.Id"}); required with \code{mapping_df}.}
+\item{from_id}{Column in \code{mapping_df} with the IDs of the existing level (for
+example, \code{"Precursor.Id"}); required with \code{mapping_df}.}
 
-\item{to_id}{Target-ID column in \code{mapping_df} (for example,
-\code{"Protein.Ids"}); required with \code{mapping_df}.}
+\item{to_id}{Column in \code{mapping_df} with the IDs of the new level (for
+example, \code{"Protein.Ids"}); required with \code{mapping_df}.}
 
 \item{map_strategy}{how to resolve multiple to-ids per from-id:
 \code{"as_is"} (error if not one-to-one), \code{"first"} (take the first exact
-target), or \code{"longest"} (prefer the exact target with the most
+match), or \code{"longest"} (prefer the exact match with the most
 semicolon-separated identifiers, then the longest string,
 then its first occurrence).}
 

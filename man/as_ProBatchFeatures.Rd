@@ -28,7 +28,7 @@ A \code{ProBatchFeatures} object containing the same
   assays as \code{object}.
 }
 \description{
-Wraps an existing \code{QFeatures} instance into the \code{ProBatchFeatures}
+Wraps an existing \code{QFeatures} object into the \code{ProBatchFeatures}
 subclass, initializing the operation log and optional assay renaming when a
 single assay is present.
 }

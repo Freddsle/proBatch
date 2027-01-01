@@ -65,7 +65,7 @@ colours encode groups and linetypes encode
 `missing_label` and `valid_label`.}
 
 \item{col_vector}{Optional vector of colours recycled across grouped density
-lines defined by `color_by`. When supplied, this compatibility argument
+lines defined by `color_by`. When supplied, this older argument
 takes precedence over `color_scheme`.}
 
 \item{color_scheme}{Colour mapping used for grouped densities when
@@ -74,8 +74,8 @@ colours, or a named list such as returned by
 [sample_annotation_to_colors()].}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot. When
-`NULL`, the most recent assay returned by [pb_current_assay()] is used.
-Only used by the `ProBatchFeatures` method.}
+`NULL`, all stored assays are plotted. Only used by the
+`ProBatchFeatures` method.}
 
 \item{nrow, ncol}{Integers controlling the layout when multiple assays are
 plotted. If both are `NULL`, a roughly square layout

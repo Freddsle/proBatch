@@ -87,8 +87,8 @@ plot_boxplot(x, ...)
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
@@ -120,7 +120,7 @@ without an intrinsic order.}
 \item{facet_col}{column  in \code{sample_annotation} with a batch factor to
 separate plots into facets; usually 2nd to \code{batch_col}. Most meaningful
 for multi-instrument MS experiments (where each instrument has its own
-order-associated effects (see \code{order_col}) or simultaneous examination
+run-order effects (see \code{order_col}) or simultaneous examination
 of two batch factors (e.g. preparation day and measurement day). For
 single-instrument case should be set to `NULL`}
 
@@ -134,8 +134,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme_name}{Name of the ggplot theme to apply to the resulting plot.}
 
@@ -174,8 +174,8 @@ For matrix/data-frame input or one selected assay, a `ggplot`
 }
 \description{
 Plot per-sample means or boxplots showing medians and quantiles. For ordered
-samples, such as consecutive mass-spectrometry runs, the plots show
-order-associated effects.
+samples, such as consecutive mass spectrometry runs, the plots show
+run-order effects.
 }
 \examples{
 data(

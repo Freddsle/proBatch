@@ -53,8 +53,8 @@ column names of the intensity matrix. When `x` is a
 \item{sample_id_col}{Optional column in `sample_annotation` providing
 unique sample identifiers.}
 
-\item{color_by}{Column name in `sample_annotation` used to stratify
-features into sample groups. When `NULL`, all samples are
+\item{color_by}{Column name in `sample_annotation` used to divide the
+samples into groups. When `NULL`, all samples are
 treated as a single group.}
 
 \item{color_scheme}{Colour mapping for groups.
@@ -71,8 +71,8 @@ suppress the trend line.}
 \item{point_alpha, point_size}{Transparency and size of individual points.}
 
 \item{pbf_name}{Character scalar or vector with assay names to plot.
-When `NULL`, the most recent assay returned by [pb_current_assay()] is
-used. Only used by the `ProBatchFeatures` method.}
+When `NULL`, all stored assays are plotted. Only used by the
+`ProBatchFeatures` method.}
 
 \item{nrow, ncol}{Integers controlling the layout when multiple assays are
 plotted.}
@@ -88,8 +88,8 @@ For each feature (row), compute the mean observed intensity and the
 proportion of missing values, optionally stratified by a sample-level
 grouping variable. A scatter plot with a spline-smoothed trend and per-group
 Spearman correlations is returned. The x-axis label assumes that the input
-intensities are log2 transformed; callers using another scale can relabel
-the returned plot.
+intensities are log2 transformed; relabel the returned plot if you use
+another scale.
 }
 \examples{
 data(example_proteome_matrix, package = "proBatch")

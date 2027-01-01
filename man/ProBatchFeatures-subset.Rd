@@ -57,11 +57,11 @@ MultiAssayExperiment \code{subsetByColData()}, \code{subsetByColumn()}, and
 \code{subsetByRow()}.
 }
 \details{
-Each change to the features or samples of a stored assay is logged as a
-\code{"subset_features"} or \code{"subset_samples"} record with the kept identifiers
-in \code{params$retained}; selecting assays with \code{k} is not logged. These
+Each change to the features or samples of a stored assay is recorded as
+\code{"subset_features"} or \code{"subset_samples"} with the kept identifiers
+in \code{params$retained}; selecting assays with \code{k} is not recorded. These
 records are omitted by \code{\link[=get_chain]{get_chain()}}, \code{\link[=pb_pipeline_name]{pb_pipeline_name()}}, and
-\code{\link[=pb_assay_lineage]{pb_assay_lineage()}}. Virtual (unstored) assays derived before a subset can
-no longer be replayed, so subset before transforming or store them first;
+\code{\link[=pb_assay_lineage]{pb_assay_lineage()}}. Unstored assays derived before a subset can
+no longer be recomputed, so subset before transforming or store them first;
 \code{\link[=pb_subset_samples]{pb_subset_samples()}} checks for them.
 }

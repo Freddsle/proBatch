@@ -2,26 +2,26 @@
 % Please edit documentation in R/step_result.R
 \name{pb_step_artifacts}
 \alias{pb_step_artifacts}
-\title{Retrieve structured artifacts from a stored assay}
+\title{Get the additional results stored with an assay}
 \usage{
 pb_step_artifacts(object, assay = NULL)
 }
 \arguments{
 \item{object}{A \code{ProBatchFeatures} object.}
 
-\item{assay}{Stored assay identifier. \code{NULL} selects the current assay.}
+\item{assay}{Name of a stored assay. \code{NULL} selects the current assay.}
 }
 \value{
-The persisted artifact list, unchanged, or \code{list()} when the stored
-assay has no structured artifacts.
+The stored list, unchanged, or \code{list()} when the stored assay has no
+additional results.
 }
 \description{
-Returns the opaque, provider-neutral artifact list persisted when a
-structured step result was materialized. The selected assay must be stored;
-this accessor never replays a virtual transformation or provider. Assays
-without structured artifacts return an empty list. Unknown assays, virtual
-targets, and stored assays with malformed non-list artifact metadata cause
-an error.
+Returns the additional results, such as a fitted model, that were stored with
+an assay because its step returned a \code{\link[=pb_step_result]{pb_step_result()}}. They are returned
+unchanged. The selected assay must be stored; this function never recomputes
+an unstored assay. Assays without additional results return an empty list.
+Unknown and unstored assays, and stored results that are not a list, cause an
+error.
 }
 \examples{
 input <- matrix(

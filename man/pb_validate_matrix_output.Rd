@@ -2,7 +2,7 @@
 % Please edit documentation in R/matrix_validation.R
 \name{pb_validate_matrix_output}
 \alias{pb_validate_matrix_output}
-\title{Validate matrix output against reference axes}
+\title{Validate the row and column names of an output matrix against its input}
 \usage{
 pb_validate_matrix_output(
   result,
@@ -18,25 +18,29 @@ pb_validate_matrix_output(
 \arguments{
 \item{result}{Numeric feature-by-sample output matrix.}
 
-\item{input_matrix}{Reference with feature row names and sample column names,
-including a delayed matrix. It is not coerced or matrix-content validated.}
+\item{input_matrix}{Matrix with feature row names and sample column names,
+including a delayed matrix. It is not coerced, and its contents are not
+checked.}
 
-\item{features, samples}{Exactly \code{"exact"} for complete axis membership, or
-\code{"subset"} to permit an output subset. Unknown output IDs always error.}
+\item{features, samples}{Exactly \code{"exact"} to require all names of the input,
+or \code{"subset"} to permit an output subset. Unknown names in the output
+always cause an error.}
 
-\item{preserve_order}{One logical value; require input-relative axis order.}
+\item{preserve_order}{One logical value; require the order of the input.}
 
 \item{allow_na, allow_nan, allow_infinite}{One logical value each, permitting
 ordinary \code{NA}, \code{NaN}, or either infinity independently in output.}
 }
 \value{
-\code{result} invisibly and unchanged. Invalid output or policies error.
-This checks neither observed-value preservation nor missingness changes.
+\code{result} invisibly and unchanged. Invalid output or settings cause an
+error. This checks neither observed-value preservation nor missingness
+changes.
 }
 \description{
-Applies \code{\link[=pb_validate_matrix]{pb_validate_matrix()}} to \code{result}, then checks axis membership,
-order and exceptional values. Never reorders or repairs output. Only the
-reference axes are inspected; reference contents and storage are untouched.
+Applies \code{\link[=pb_validate_matrix]{pb_validate_matrix()}} to \code{result}, then compares its row and column
+names and their order with \code{input_matrix} and checks for \code{NA}, \code{NaN}, and
+infinite values. Never reorders or repairs output. Only the row and column
+names of \code{input_matrix} are read; its contents and storage are untouched.
 }
 \examples{
 input <- matrix(1:4, 2, dimnames = list(c("f1", "f2"), c("s1", "s2")))

@@ -68,8 +68,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{plot_param}{columns, defined in correlation_df, which is output of
 \code{calculate_sample_corr_distr}, specifically,  \enumerate{
@@ -95,8 +95,8 @@ as returned by \code{calculate_sample_corr_distr}}
 for each \code{plot_param}
 }
 \description{
-Useful to visualize within batch vs within replicate
-vs non-related sample correlation
+Useful to visualize sample correlation within batches,
+between replicates, and for all other pairs
 }
 \examples{
 data(

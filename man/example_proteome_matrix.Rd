@@ -2,7 +2,7 @@
 % Please edit documentation in R/data.R
 \name{example_proteome_matrix}
 \alias{example_proteome_matrix}
-\title{Example protein data in matrix}
+\title{Example peptide data in matrix}
 \format{
 A matrix with 366 rows and 233 columns:
 }

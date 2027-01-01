@@ -4,7 +4,7 @@
 \alias{plot_hierarchical_clustering}
 \alias{plot_hierarchical_clustering.default}
 \alias{plot_hierarchical_clustering.ProBatchFeatures}
-\title{cluster the data matrix to visually inspect which confounder dominates}
+\title{cluster the samples to see which technical or biological factor dominates}
 \usage{
 \method{plot_hierarchical_clustering}{default}(
   data_matrix,
@@ -40,12 +40,12 @@
 }
 \arguments{
 \item{data_matrix}{Input object: matrix-like data or a
-\code{ProBatchFeatures} instance.}
+\code{ProBatchFeatures} object.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
@@ -55,13 +55,12 @@ where the filenames (colnames of the \code{data_matrix} are found).}
 where each item contains a color vector for each factor
 to be mapped to the color.}
 
-\item{factors_to_plot}{vector of technical and biological covariates to be
+\item{factors_to_plot}{vector of technical and biological factors to be
 plotted in this diagnostic plot (assumed to be present in
 \code{sample_annotation})}
 
-\item{fill_the_missing}{numeric value determining how  missing values
-should be substituted. If \code{NULL}, features with
-missing values are excluded.}
+\item{fill_the_missing}{numeric value that replaces missing values. If
+\code{NULL}, features with missing values are excluded.}
 
 \item{distance}{distance metric used for clustering}
 
@@ -83,8 +82,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{return_ggplot}{logical; when \code{TRUE}, the dendrogram is captured
 as a \code{ggplot} object, which requires the \code{ggplotify} package; its title is
@@ -126,7 +125,7 @@ on its own page of the active device, and an invisible list of per-assay
 results is returned, named and ordered by assay.
 }
 \description{
-cluster the data matrix to visually inspect which confounder dominates
+cluster the samples to see which technical or biological factor dominates
 }
 \examples{
 # Load necessary datasets

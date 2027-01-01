@@ -24,7 +24,7 @@
 )
 }
 \arguments{
-\item{data_matrix}{Data frame of PVCA weights, typically the result of
+\item{data_matrix}{Data frame of PVCA results, typically the output of
 \code{prepare_PVCA_df()}, or a \code{ProBatchFeatures} object.}
 
 \item{pbf_name}{Assay name(s) used when \code{data_matrix}
@@ -32,8 +32,8 @@ is a \code{ProBatchFeatures}.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-\item biological covariates
-\item technical covariates (batches etc) }.
+\item biological factors
+\item technical factors (batches etc) }.
 See \code{help("example_sample_annotation")}}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -58,8 +58,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{theme}{ggplot theme, by default \code{classic}.
 Can be easily overridden}
@@ -76,7 +76,8 @@ results.}
 \code{stacked_bar}, \code{stacked_plot_title}, \code{sort_stacked}, and \code{category_order}
 control multi-assay presentation; remaining computation arguments,
 including \code{path_to_save_results}, are forwarded to \code{prepare_PVCA_df()}.
-For all inputs, \code{add_values = TRUE} annotates bars with rounded weights.}
+For all inputs, \code{add_values = TRUE} annotates bars with rounded
+proportions.}
 }
 \value{
 For data-frame input or one selected assay, a \code{ggplot} object. For
@@ -89,9 +90,9 @@ named per-assay \code{plots} is returned.
 plot PVCA, when the analysis is completed
 }
 \details{
-\code{plot_PVCA.df()} is retained as a directly callable compatibility
-helper and registered for the historical \code{"df"} S3 class. Prepared PVCA
-data frames can continue to call the helper directly.
+\code{plot_PVCA.df()} can be called directly with a prepared PVCA data
+frame. It is also registered for the older \code{"df"} S3 class, so that
+existing scripts still run.
 }
 \examples{
 data(

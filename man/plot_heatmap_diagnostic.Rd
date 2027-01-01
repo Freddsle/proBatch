@@ -44,12 +44,12 @@
 }
 \arguments{
 \item{data_matrix}{Input object: matrix-like data or a
-\code{ProBatchFeatures} instance.}
+\code{ProBatchFeatures} object.}
 
 \item{sample_annotation}{data frame with:
 \enumerate{ \item \code{sample_id_col} (this can be repeated as row names)
-  \item biological covariates
-  \item technical covariates (batches etc) }.
+  \item biological factors
+  \item technical factors (batches etc) }.
   See \code{help("example_sample_annotation")}}
 
 \item{sample_id_col}{name of the column in \code{sample_annotation} table,
@@ -60,10 +60,10 @@ plotted in this diagnostic plot (assumed to be present in
 \code{sample_annotation})}
 
 \item{fill_the_missing}{numeric value that the missing values are
-substituted with, or \code{NULL} if features with missing
+replaced with, or \code{NULL} if features with missing
 values are to be excluded.}
 
-\item{color_for_missing}{special color to make missing values.
+\item{color_for_missing}{special color to mark missing values.
 Usually black or white, depending on \code{heatmap_color}}
 
 \item{heatmap_color}{vector of colors used in heatmap (typically a gradient)}
@@ -78,8 +78,8 @@ should be clustered}
 where each item contains a color vector for each factor
 to be mapped to the color.}
 
-\item{peptide_annotation}{long format data frame with peptide ID and their
-corresponding protein and/or gene annotations. See
+\item{peptide_annotation}{data frame with one row per feature (e.g.
+peptide) and its corresponding protein and/or gene annotations. See
 \code{help("example_peptide_annotation")}.}
 
 \item{feature_id_col}{name of the column with feature/gene/peptide/protein
@@ -105,8 +105,8 @@ is save into the file. Currently only pdf and png format is supported}
 
 \item{units}{units: 'cm', 'in' or 'mm'}
 
-\item{plot_title}{title of the plot (e.g., processing step + representation
-level (fragments, transitions, proteins) + purpose (meanplot/corrplot etc))}
+\item{plot_title}{title of the plot (e.g., processing step + feature
+level (fragments, peptides, proteins) + purpose (meanplot/corrplot etc))}
 
 \item{...}{other parameters of \code{link[pheatmap]{pheatmap}}}
 
