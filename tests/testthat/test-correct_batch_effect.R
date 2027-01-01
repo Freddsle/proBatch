@@ -18,11 +18,71 @@ test_that("center_feature_batch_medians", {
     n_batch <- length(unique(median_proteome$MS_batch))
     expect_equal(length(unique(median_proteome$diff_medians)), n_batch)
     expect_equal(length(unique(median_proteome$median_batch)), n_batch)
+
+    # each batch column must be in the data or in the annotation
+    expect_error(
+        center_feature_batch(
+            proteome,
+            example_sample_annotation,
+            batch_col = c("MS_batch", "digestion_bach"),
+            no_fit_imputed = FALSE,
+            format = "long"
+        ),
+        "Batch column 'digestion_bach' was not found",
+        fixed = TRUE
+    )
+    proteome$MS_batch <- median_proteome$MS_batch
+    expect_warning(
+        without_annotation <- center_feature_batch(
+            proteome,
+            sample_annotation = NULL,
+            no_fit_imputed = FALSE,
+            format = "long"
+        ),
+        "Sample annotation is not provided",
+        fixed = TRUE
+    )
+    expect_equal(without_annotation$Intensity, median_proteome$Intensity)
+})
+
+test_that("centering leaves flagged values out of the batch medians", {
+    long <- data.frame(
+        peptide_group_label = "f1",
+        FullRunName = paste0("s", 1:6),
+        Intensity = c(1, 3, 100, 5, 7, 9),
+        m_score = c(FALSE, FALSE, TRUE, FALSE, FALSE, FALSE)
+    )
+    annotation <- data.frame(
+        FullRunName = long$FullRunName,
+        MS_batch = rep(c("b1", "b2"), each = 3)
+    )
+
+    centered <- center_feature_batch(
+        long,
+        annotation,
+        format = "long",
+        qual_col = "m_score",
+        qual_value = TRUE
+    )
+    combined <- correct_batch_effects(
+        long,
+        annotation,
+        format = "long",
+        discrete_func = "MedianCentering",
+        qual_col = "m_score",
+        qual_value = TRUE,
+        fill_the_missing = "keep"
+    )
+
+    # medians without the flagged value: 2 and 7 per batch, 5 overall
+    expect_equal(centered$Intensity, c(4, 6, 103, 3, 5, 7))
+    expect_equal(centered$preBatchCorr_Intensity, long$Intensity)
+    expect_equal(combined$Intensity, centered$Intensity)
 })
 
 test_that("center_feature_batch validates wide inputs by sample identity", {
     data_matrix <- matrix(
-        c(1, 3, 2, 4),
+        c(1, 3, NA, 4),
         nrow = 2,
         dimnames = list(c("f1", "f2"), c("s1", "s2"))
     )
@@ -47,6 +107,8 @@ test_that("center_feature_batch validates wide inputs by sample identity", {
     expect_true(is.matrix(centered))
     expect_identical(dim(centered), dim(data_matrix))
     expect_setequal(colnames(centered), colnames(data_matrix))
+    # NA, not NaN, because f1 has no value in batch b2
+    expect_identical(centered["f1", "s2"], NA_real_)
 
     expect_error(
         center_feature_batch(
@@ -102,6 +164,17 @@ test_that("center_feature_batch validates wide inputs by sample identity", {
         "Not all matrix column names found in sample_annotation[[sample_id_col]].",
         fixed = TRUE
     )
+    expect_error(
+        center_feature_batch(
+            data_matrix,
+            annotation[1:2, ],
+            batch_col = "MS_bach",
+            format = "wide",
+            no_fit_imputed = FALSE
+        ),
+        "Batch column 'MS_bach' was not found",
+        fixed = TRUE
+    )
 })
 
 test_that("adjust_batch_trend", {
@@ -132,6 +205,17 @@ test_that("adjust_batch_trend", {
     expect_equal(length(unique(adjusted$MS_batch)), n_batch)
     expect_equal(adjusted$fit[[1]], 1830358, tolerance = 1, ignore_attr = TRUE)
     expect_false("diff.na" %in% names(adjusted))
+
+    expect_error(
+        adjust_batch_trend_df(
+            short_df,
+            example_sample_annotation,
+            batch_col = "MS_bach",
+            no_fit_imputed = FALSE
+        ),
+        "Batch column 'MS_bach' was not found",
+        fixed = TRUE
+    )
 })
 
 test_that("correct_with_ComBat matches sva for long data", {
@@ -545,6 +629,18 @@ test_that("unified centering fills working values without rewriting provenance",
             corrected$preBatchCorr_Intensity,
             expected_original
         )
+
+        # NA, not NaN, because f1 has no value in batch b2
+        kept <- correct_batch_effects(
+            df_long,
+            annotation,
+            format = "long",
+            discrete_func = method,
+            feature_id_col = "Feature",
+            fill_the_missing = "keep",
+            no_fit_imputed = FALSE
+        )
+        expect_identical(kept$Intensity[missing_row], NA_real_)
     }
 })
 

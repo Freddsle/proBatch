@@ -331,6 +331,7 @@ center_feature_batch <- function(
         facet_col = NULL,
         merge = TRUE
     )
+    .check_batch_col(df_long, batch_col)
 
     if (no_fit_imputed && is.null(qual_col)) {
         warning(
@@ -339,14 +340,20 @@ center_feature_batch <- function(
         no_fit_imputed <- FALSE
     }
 
-    # Choose location function
-    summariser <- switch(stat, median = median, mean = mean)
+    # Choose location function; like the median, the mean of no values is NA
+    summariser <- switch(
+        stat,
+        median = median,
+        mean = function(x, na.rm) {
+            if (all(is.na(x))) NA_real_ else mean(x, na.rm = na.rm)
+        }
+    )
 
     # Optionally mask imputed values during inference
     tmp_col <- NULL
     if (isTRUE(no_fit_imputed)) {
         df_long <- .mask_imputed_measure(
-            df_long = df_long,
+            df_long,
             measure_col = measure_col,
             qual_col = qual_col,
             qual_value = qual_value
@@ -557,6 +564,7 @@ adjust_batch_trend_df <- function(
         facet_col = NULL,
         merge = TRUE
     )
+    .check_batch_col(df_long, batch_col)
 
     if (no_fit_imputed) {
         if (is.null(qual_col)) {
@@ -579,8 +587,6 @@ adjust_batch_trend_df <- function(
         }
     }
 
-    # If a batch column is requested, ensure it's present
-    # after consistency checks.
     # If no per-batch stratification; fit per-feature across all samples
     group_vars <- c(feature_id_col, if (!is.null(batch_col)) batch_col)
     corrected_df <- df_long %>%
@@ -1254,6 +1260,17 @@ correct_batch_effects <- function(
 .make_pre_col <-
     function(prefix, measure_col) paste(prefix, measure_col, sep = "_")
 
+.check_batch_col <- function(df_long, batch_col) {
+    missing_cols <- setdiff(batch_col, names(df_long))
+    if (length(missing_cols)) {
+        stop(
+            "Batch column ",
+            paste(sprintf("'%s'", missing_cols), collapse = ", "),
+            " was not found in the data or in `sample_annotation`.",
+            call. = FALSE
+        )
+    }
+}
 
 .align_sample_annotation <- function(
     sample_annotation,
@@ -1886,16 +1903,8 @@ run_ComBat_core <- function(
     measure_col,
     qual_col,
     qual_value,
-    temp_suffix = "temp",
-    df_long = NULL
+    temp_suffix = "temp"
 ) {
-    # Backward/forward compatibility: accept either `df` or `df_long` argument
-    if (is.null(df) && !is.null(df_long)) {
-        df <- df_long
-    } else if (!is.null(df_long) && !identical(df, df_long)) {
-        stop("Provide either `df` or `df_long` (or ensure they are identical).")
-    }
-
     if (is.null(qual_col)) {
         return(df)
     }
