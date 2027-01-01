@@ -648,16 +648,29 @@ adjust_batch_trend_df <- function(
 
     # If no per-batch stratification; fit per-feature across all samples
     group_vars <- c(feature_id_col, if (!is.null(batch_col)) batch_col)
-    corrected_df <- df_long %>%
-        nest(data = -all_of(group_vars)) %>%
+    nested <- nest(df_long, data = -all_of(group_vars))
+    nested$fit <- .shared_loess_fits(
+        nested$data,
+        measure_col = measure_col,
+        order_col = order_col,
+        fit_func = fit_func,
+        qual_col = qual_col,
+        min_measurements = min_measurements,
+        ...
+    )
+    corrected_df <- nested %>%
         mutate(
             fit = pmap(
                 list(
                     .data$data,
                     .data[[feature_id_col]],
-                    if (is.null(batch_col)) NA else .data[[batch_col]]
+                    if (is.null(batch_col)) NA else .data[[batch_col]],
+                    .data$fit
                 ),
-                function(data, feature_id, batch_id) {
+                function(data, feature_id, batch_id, shared_fit) {
+                    if (!is.null(shared_fit)) {
+                        return(shared_fit)
+                    }
                     fit_nonlinear(
                         df_feature_batch = data,
                         measure_col = measure_col,

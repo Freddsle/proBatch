@@ -200,6 +200,88 @@ loess_regression <- function(
     return(out)
 }
 
+# Curves of features that share their observed runs, one for each table (feature
+# and batch) in `tables`, or NULL where fit_nonlinear() has to fit the curve.
+# With only `span` and `degree` set, LOESS is linear in the intensities: one
+# loess_regression() for each observed run, with 1 for that run and 0 for the
+# others, gives the weights of the intensities in the curve of every feature.
+.shared_loess_fits <- function(
+    tables,
+    measure_col,
+    order_col,
+    fit_func,
+    qual_col,
+    min_measurements,
+    ...
+) {
+    fits <- vector("list", length(tables))
+    linear <- identical(fit_func, "loess_regression") &&
+        is.null(qual_col) &&
+        sum(...names() %in% c("span", "degree")) == ...length()
+    if (!linear || length(tables) < 2L) {
+        return(fits)
+    }
+    # Plain numbers only: unlist() drops classes such as integer64
+    plain <- vapply(tables[[1L]], is.vector, logical(1), mode = "numeric")
+    if (sum(c(order_col, measure_col) %in% names(which(plain))) < 2L) {
+        return(fits)
+    }
+
+    x <- unlist(lapply(tables, `[[`, order_col))
+    y <- unlist(lapply(tables, `[[`, measure_col))
+    size <- vapply(tables, nrow, integer(1))
+    group <- rep(seq_along(tables), size)
+    # Rows of each table in run order; tied runs keep the order of the rows
+    rows <- split(order(group, x), group)
+    runs <- lapply(rows, function(i) {
+        c(x[i], is.na(y[i]) + 2 * is.infinite(y[i]))
+    })
+    fit <- stats::setNames(rep(NA_real_, length(y)), sequence(size))
+    shared <- logical(length(tables))
+    for (members in group_rows(group_by(tibble(runs = runs), runs))) {
+        first <- members[[1L]]
+        x_all <- x[rows[[first]]]
+        y_all <- y[rows[[first]]]
+        observed <- !is.na(y_all)
+        x_to_fit <- x_all[observed]
+        if (
+            length(x_to_fit) < 2L ||
+                length(members) <= length(x_to_fit) ||
+                !all(is.finite(c(x_all, y_all[observed]))) ||
+                !isTRUE(
+                    rle_func(tables[[first]], measure_col, order_col) >=
+                        min_measurements
+                )
+        ) {
+            next
+        }
+        inside <- x_all >= min(x_to_fit) & x_all <= max(x_to_fit)
+        smoother <- matrix(NA_real_, length(x_all), length(x_to_fit))
+        for (run in seq_along(x_to_fit)) {
+            unit <- as.numeric(seq_along(x_to_fit) == run)
+            smoother[, run] <- suppressMessages(
+                loess_regression(x_to_fit, unit, x_all, y_all, ...)
+            )
+            if (anyNA(smoother[inside, run])) {
+                break
+            }
+        }
+        # If the curve runs through all points, or is one polynomial for all
+        # runs, the smoother applied twice changes nothing. Then rounding, and
+        # with it the order of the rows, decides whether loess() warns.
+        hat <- smoother[observed, ]
+        if (anyNA(smoother[inside, ]) || isTRUE(all.equal(hat %*% hat, hat))) {
+            next
+        }
+        at <- matrix(unlist(rows[members]), length(x_all))
+        fit[at[inside, ]] <- smoother[inside, ] %*%
+            matrix(y[at[observed, ]], length(x_to_fit))
+        shared[members] <- TRUE
+    }
+    fits[shared] <- split(fit, group)[shared]
+    fits
+}
+
 loess_regression_opt <- function(
     x_to_fit,
     y,

@@ -237,6 +237,33 @@ test_that("adjust_batch_trend", {
         "Feature ID column 'peptide_grup_label' was not found",
         fixed = TRUE
     )
+
+    # Features with the same observed runs are fitted together, whatever the
+    # order and the groups of their rows. A row with NA ends a series of
+    # measurements, an absent row does not.
+    long <- expand.grid(order = 1:12, peptide_group_label = 1:26)
+    long$FullRunName <- letters[long$order]
+    long$MS_batch <- "b1"
+    long$Intensity <- 20 + sin(seq_len(nrow(long))^2)
+    long <- long[order(long$Intensity), ]
+    long$Intensity[long$order == 5] <- NA
+    long <- long[!is.na(long$Intensity) | long$peptide_group_label <= 13, ]
+    adjust <- function(df_long) {
+        adjust_batch_trend_df(df_long, no_fit_imputed = FALSE, span = 1)
+    }
+    pb_test_expect_warnings(
+        together <- adjust(dplyr::group_by(long, peptide_group_label)),
+        c("annotation is not provided", "enough points to fit")
+    )
+    expect_warning(
+        alone <- adjust(long[long$peptide_group_label == 26, ]),
+        "annotation is not provided"
+    )
+    expect_equal(together[together$peptide_group_label == 26, ], alone)
+    expect_identical(
+        unname(is.na(together$fit)),
+        together$peptide_group_label <= 13
+    )
 })
 
 test_that("correct_with_ComBat matches sva for long data", {
