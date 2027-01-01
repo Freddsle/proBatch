@@ -23,6 +23,17 @@ test_that("single_feature_plot", {
     expect_equal(single_feature$plot_env$color_by_batch, FALSE)
     expect_equal(single_feature$plot_env$order_col, "order")
     expect_equal(single_feature$plot_env$vline_color, "red")
+
+    expect_warning(
+        line_only <- plot_single_feature(
+            feature_name = "46213_NVGVSFYADKPEVTQEQK_2",
+            df_long = example_proteome,
+            sample_annotation = example_sample_annotation,
+            geom = "line"
+        ),
+        "inferring order-related batch borders for a plot;"
+    )
+    expect_equal(unique(ggplot2::layer_data(line_only, 1)$linewidth), 0.3)
 })
 
 test_that("peptides_of_one_protein_plot", {

@@ -122,6 +122,9 @@ BUG FIXES
       Missing-value heatmaps draw on the active device and show the whole
       legend. plot_peptides_of_one_protein() applies base_size.
 
+    o plot_single_feature(geom = "line") draws a thin line again, without a
+      legend for the line width.
+
 
 CHANGES IN VERSION 2.2.0
 -------------------------

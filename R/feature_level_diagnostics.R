@@ -256,8 +256,9 @@ plot_single_feature <- function(
     if (identical(geom, "line")) {
         gg <- gg +
             geom_line(
+                aes(group = !!sym(batch_col)),
                 color = "darkgrey",
-                aes(group = !!sym(batch_col), linewidth = .3)
+                linewidth = .3
             )
     }
     if (identical(geom, "point")) {
